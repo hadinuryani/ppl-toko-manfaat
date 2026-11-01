@@ -1,5 +1,84 @@
 package main
 
-func main(){
-	
+import (
+	"fmt"
+	"log"
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+	"github.com/hadi/backend-toko-manfaat/config"
+	"github.com/hadi/backend-toko-manfaat/database"
+	"github.com/hadi/backend-toko-manfaat/handler"
+	"github.com/hadi/backend-toko-manfaat/middleware"
+	"github.com/hadi/backend-toko-manfaat/repository"
+	"github.com/hadi/backend-toko-manfaat/router"
+	"github.com/hadi/backend-toko-manfaat/service"
+)
+
+func main() {
+	// 1. Muat Konfigurasi dari .env
+	cfg := config.LoadConfig()
+
+	// 2. Inisialisasi Koneksi Database MySQL (Raw SQL - database/sql)
+	db, err := database.Connect(&cfg.DB)
+	if err != nil {
+		log.Printf("[WARN] Tidak dapat terhubung ke MySQL secara langsung (Pastikan XAMPP/MySQL aktif): %v\n", err)
+	} else {
+		defer database.Close()
+	}
+
+	// 3. Atur Mode Gin (Release pada production, Debug pada development)
+	if cfg.App.IsProduction() {
+		gin.SetMode(gin.ReleaseMode)
+	} else {
+		gin.SetMode(gin.DebugMode)
+	}
+
+	// 4. Inisialisasi Router Gin & Pasang Middleware Global
+	r := gin.New()
+	r.Use(gin.Logger())
+	r.Use(middleware.RecoveryMiddleware())
+	r.Use(middleware.CORSMiddleware(cfg.App.FrontendURL))
+
+	// Static Route untuk melayani file upload gambar produk
+	r.Static("/uploads", "./uploads")
+
+	// Grouping Endpoint API
+	apiGroup := r.Group("/api")
+
+	// Health Check Route
+	apiGroup.GET("/health", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{
+			"status":  "ok",
+			"app":     cfg.App.Name,
+			"version": "1.0.0",
+		})
+	})
+
+	// =========================================================================
+	// [PPL-06] Inisialisasi Layer Modul Autentikasi Pengguna (Login & Register)
+	// =========================================================================
+	userRepo := repository.NewUserRepository(db)
+	authService := service.NewAuthService(userRepo, &cfg.JWT)
+	authHandler := handler.NewAuthHandler(authService)
+
+	router.SetupAuthRoutes(apiGroup, authHandler, &cfg.JWT)
+
+	// =========================================================================
+	// CATATAN SPRINT PROYEK PPL:
+	// Modul di bawah ini akan diaktifkan secara bertahap sesuai pembagian backlog:
+	// - [PPL-01] Modul Katalog & Kategori Produk ATK
+	// - [PPL-02] Modul Keranjang Belanja & Diskon Grosir
+	// - [PPL-03] Modul Integrasi Ongkir Kurir (JNE/J&T)
+	// - [PPL-04] & [PPL-05] & [PPL-08] Modul Pesanan & Midtrans Payment
+	// - [PPL-09] Modul Estimasi Restock SMA 3 Periode
+	// - [PPL-10] Modul Dashboard Omzet & Metrik Penjualan
+	// =========================================================================
+
+	// Jalankan Server HTTP Gin
+	serverAddr := fmt.Sprintf(":%s", cfg.App.Port)
+	log.Printf("[INFO] Server %s siap berjalan di http://localhost%s\n", cfg.App.Name, serverAddr)
+	if err := r.Run(serverAddr); err != nil {
+		log.Fatalf("[FATAL] Gagal menjalankan server Gin: %v\n", err)
+	}
 }
