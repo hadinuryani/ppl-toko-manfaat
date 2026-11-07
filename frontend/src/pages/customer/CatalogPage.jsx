@@ -20,16 +20,32 @@ import {
 } from 'lucide-react';
 import { ProductCard, useToast, Button } from '../../components/common';
 import { useCart } from '../../context/CartContext';
-import { INITIAL_PRODUCTS, CATEGORIES, formatRupiah, getStoredProducts } from '../../data/mockData';
+import { productService, authService } from '../../service';
+import { formatRupiah } from '../../utils/formatters';
 
 export default function CatalogPage() {
   const toast = useToast();
-  const { addToCart } = useCart();
+  const { addToCart, cartItems } = useCart();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [products, setProducts] = useState(() => getStoredProducts());
+  const [products, setProducts] = useState([]);
+  const [categoryList, setCategoryList] = useState(['Semua Kategori']);
   const [activeCategory, setActiveCategory] = useState('Semua Kategori');
   const [searchQuery, setSearchQuery] = useState(searchParams.get('q') || '');
+  const [loading, setLoading] = useState(true);
+
+  // Ambil data kategori riil dari database (PPL-01)
+  useEffect(() => {
+    productService
+      .getCategories()
+      .then((res) => {
+        if (Array.isArray(res) && res.length > 0) {
+          const names = res.map((c) => c.name);
+          setCategoryList(['Semua Kategori', ...names]);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Quick View / Detail Modal State
   const [selectedProduct, setSelectedProduct] = useState(null);
@@ -52,10 +68,39 @@ export default function CatalogPage() {
     }
   }, [selectedProduct]);
 
-  // Sinkronisasi Produk dari Penyimpanan Lokal
+  // Sinkronisasi Produk dari Backend API MySQL (PPL-01)
   useEffect(() => {
-    setProducts(getStoredProducts());
-  }, []);
+    let isMounted = true;
+    setLoading(true);
+
+    const loadProducts = async () => {
+      try {
+        const data = await productService.getProducts({
+          category: activeCategory,
+          q: searchQuery,
+        });
+        if (isMounted) {
+          setProducts(Array.isArray(data) ? data : []);
+        }
+      } catch (err) {
+        if (isMounted) {
+          setProducts([]);
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadProducts();
+
+    window.addEventListener('tm:products-updated', loadProducts);
+    return () => {
+      isMounted = false;
+      window.removeEventListener('tm:products-updated', loadProducts);
+    };
+  }, [activeCategory, searchQuery]);
 
   useEffect(() => {
     const q = searchParams.get('q') || '';
@@ -82,6 +127,10 @@ export default function CatalogPage() {
   });
 
   const handleAddToCart = (product, qty = 1) => {
+    if (authService.isAdmin()) {
+      toast.warning('Akun Admin/Pemilik Toko tidak dapat membeli barang. Silakan login sebagai Pembeli (Customer).');
+      return;
+    }
     addToCart(product, qty);
     toast.success(`${qty}x ${product.name} dimasukkan ke keranjang.`);
     if (selectedProduct) setSelectedProduct(null);
@@ -137,7 +186,7 @@ export default function CatalogPage() {
 
       {/* Category Pills Filter */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-        {CATEGORIES.map((cat) => {
+        {categoryList.map((cat) => {
           const active = activeCategory === cat;
           return (
             <button
@@ -177,14 +226,20 @@ export default function CatalogPage() {
         </div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
-          {filteredProducts.map((product) => (
-            <ProductCard
-              key={product.id}
-              product={product}
-              onClick={() => handleOpenDetail(product)}
-              onAddToCart={() => handleAddToCart(product, 1)}
-            />
-          ))}
+          {filteredProducts.map((product) => {
+            const inCartItem = cartItems?.find((it) => it.id === product.id);
+            const inCartQty = inCartItem?.qty || 0;
+
+            return (
+              <ProductCard
+                key={product.id}
+                product={product}
+                inCartQty={inCartQty}
+                onClick={() => handleOpenDetail(product)}
+                onAddToCart={() => handleAddToCart(product, 1)}
+              />
+            );
+          })}
         </div>
       )}
 
@@ -277,7 +332,7 @@ export default function CatalogPage() {
                 <div className="p-2.5 rounded-lg border border-slate-100 bg-white">
                   <span className="text-[10px] text-slate-400 block">Bobot Produk</span>
                   <span className="font-mono text-xs font-semibold text-slate-700">
-                    {selectedProduct.weight} gram/pcs
+                    {selectedProduct.weight} gram / pcs
                   </span>
                 </div>
 
@@ -355,58 +410,59 @@ export default function CatalogPage() {
                   </div>
                 </div>
               )}
+            </div>
 
-              {/* Kuantitas & Tombol Tambah */}
-              <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <span className="text-[10px] text-slate-400 block">
-                    Total ({modalQty} unit):
+            {/* Sticky Modal Footer (Selalu terlihat di HP & Desktop tanpa perlu scroll) */}
+            <div className="p-4 border-t border-slate-100 bg-white shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-[0_-4px_12px_rgba(0,0,0,0.03)]">
+              <div>
+                <span className="text-[10px] text-slate-400 block">
+                  Total ({modalQty} unit):
+                </span>
+                <div className="flex items-baseline gap-2">
+                  <span className="font-mono text-base font-black text-slate-950">
+                    {formatRupiah(modalSubtotal)}
                   </span>
-                  <div className="flex items-baseline gap-2">
-                    <span className="font-mono text-base font-black text-slate-900">
-                      {formatRupiah(modalSubtotal)}
+                  {modalIsWholesaleActive && (
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded">
+                      Harga Grosir Aktif
                     </span>
-                    {modalIsWholesaleActive && (
-                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded">
-                        Harga Grosir Aktif
-                      </span>
-                    )}
-                  </div>
+                  )}
                 </div>
+              </div>
 
-                <div className="flex items-center justify-between sm:justify-end gap-3">
-                  <div className="flex items-center border border-slate-200 rounded-lg bg-white overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() => setModalQty(Math.max(1, modalQty - 1))}
-                      disabled={modalQty <= 1}
-                      className="px-2.5 py-1.5 text-slate-500 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                    >
-                      <Minus className="w-3.5 h-3.5" />
-                    </button>
-                    <span className="px-3 py-1.5 font-mono text-xs font-bold text-slate-800 min-w-[32px] text-center">
-                      {modalQty}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setModalQty(Math.min(selectedProduct.stock, modalQty + 1))}
-                      disabled={modalQty >= selectedProduct.stock}
-                      className="px-2.5 py-1.5 text-slate-500 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    disabled={selectedProduct.stock <= 0}
-                    onClick={() => handleAddToCart(selectedProduct, modalQty)}
-                    className="py-2 text-xs font-bold shrink-0"
+              <div className="flex items-center justify-between sm:justify-end gap-3">
+                <div className="flex items-center border border-slate-200 rounded-lg bg-white overflow-hidden shadow-2xs">
+                  <button
+                    type="button"
+                    onClick={() => setModalQty(Math.max(1, modalQty - 1))}
+                    disabled={modalQty <= 1}
+                    className="px-2.5 py-1.5 text-slate-500 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors"
                   >
-                    Tambah ke Keranjang
-                  </Button>
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="px-3 py-1.5 font-mono text-xs font-bold text-slate-800 min-w-[32px] text-center">
+                    {modalQty}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setModalQty(Math.min(selectedProduct.stock, modalQty + 1))}
+                    disabled={modalQty >= selectedProduct.stock}
+                    className="px-2.5 py-1.5 text-slate-500 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                    title={modalQty >= selectedProduct.stock ? 'Maksimal stok tercapai' : 'Tambah 1'}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
                 </div>
+
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={selectedProduct.stock <= 0}
+                  onClick={() => handleAddToCart(selectedProduct, modalQty)}
+                  className="py-2 text-xs font-bold shrink-0 shadow-xs"
+                >
+                  Tambah ke Keranjang
+                </Button>
               </div>
             </div>
           </div>

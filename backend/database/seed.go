@@ -17,21 +17,17 @@ func SeedAll(db *sql.DB) error {
 
 	log.Println("[SEED] Memulai proses seeding data master (User & Kategori)...")
 
-	// 1. Seed Users (Admin & Customer awal untuk login - PPL-06)
+	// 1. Seed Users (Admin & Customer awal untuk login)
 	if err := seedUsers(ctx, db); err != nil {
 		return fmt.Errorf("gagal seed users: %w", err)
 	}
 
-	// 2. Seed Categories (Hanya jika tabel categories telah dimigrasi pada PPL-01)
-	var catTableExists int
-	_ = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'categories'").Scan(&catTableExists)
-	if catTableExists > 0 {
-		if err := seedCategories(ctx, db); err != nil {
-			return fmt.Errorf("gagal seed categories: %w", err)
-		}
+	// 2. Seed Categories (Master 5 Kategori ATK untuk pilihan katalog & form tambah produk)
+	if err := seedCategories(ctx, db); err != nil {
+		return fmt.Errorf("gagal seed categories: %w", err)
 	}
 
-	log.Println("[SEED] Seeding User berhasil!")
+	log.Println("[SEED] Seeding User & Kategori berhasil!")
 	log.Println("[SEED] Catatan: Produk dan stok diinput manual melalui Dashboard Admin (PPL-07) lengkap dengan foto produk.")
 	return nil
 }
