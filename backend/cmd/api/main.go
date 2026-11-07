@@ -65,10 +65,29 @@ func main() {
 	router.SetupAuthRoutes(apiGroup, authHandler, &cfg.JWT)
 
 	// =========================================================================
+	// [PPL-01] Inisialisasi Layer Modul Katalog & Kategori Produk ATK
+	// =========================================================================
+	catRepo := repository.NewCategoryRepository(db)
+	catService := service.NewCategoryService(catRepo)
+	catHandler := handler.NewCategoryHandler(catService)
+
+	prodRepo := repository.NewProductRepository(db)
+	prodService := service.NewProductService(prodRepo, catRepo)
+	prodHandler := handler.NewProductHandler(prodService)
+
+	router.SetupCatalogRoutes(apiGroup, catHandler, prodHandler)
+
+	// =========================================================================
+	// [PPL-02] Inisialisasi Layer Modul Keranjang Belanja & Diskon Grosir
+	// =========================================================================
+	cartService := service.NewCartService(prodRepo)
+	cartHandler := handler.NewCartHandler(cartService)
+
+	router.SetupCartRoutes(apiGroup, cartHandler)
+
+	// =========================================================================
 	// CATATAN SPRINT PROYEK PPL:
 	// Modul di bawah ini akan diaktifkan secara bertahap sesuai pembagian backlog:
-	// - [PPL-01] Modul Katalog & Kategori Produk ATK
-	// - [PPL-02] Modul Keranjang Belanja & Diskon Grosir
 	// - [PPL-03] Modul Integrasi Ongkir Kurir (JNE/J&T)
 	// - [PPL-04] & [PPL-05] & [PPL-08] Modul Pesanan & Midtrans Payment
 	// - [PPL-09] Modul Estimasi Restock SMA 3 Periode
