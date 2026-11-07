@@ -1,0 +1,259 @@
+package handler
+
+import (
+	"fmt"
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+	"github.com/hadi/backend-toko-manfaat/model"
+	"github.com/hadi/backend-toko-manfaat/service"
+)
+
+// OrderHandler menangani request pembuatan pesanan & integrasi pembayaran Midtrans (PPL-04)
+type OrderHandler struct {
+	orderService service.OrderService
+}
+
+// NewOrderHandler membuat instance OrderHandler baru
+func NewOrderHandler(orderService service.OrderService) *OrderHandler {
+	return &OrderHandler{orderService: orderService}
+}
+
+// CreateOrder membuat pesanan baru dan menerbitkan token Snap Midtrans (POST /api/orders)
+func (h *OrderHandler) CreateOrder(c *gin.Context) {
+	var req model.CreateOrderRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"message": "Data formulir pesanan tidak valid",
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	// Validasi Peran: Admin/Pemilik Toko tidak diperkenankan melakukan pembelian barang
+	if roleVal, exists := c.Get("userRole"); exists {
+		if role, ok := roleVal.(string); ok && role == "admin" {
+			c.JSON(http.StatusForbidden, gin.H{
+				"success": false,
+				"message": "Akun Admin/Pemilik Toko tidak dapat melakukan pembelian barang. Silakan login sebagai Pembeli (Customer).",
+			})
+			return
+		}
+	}
+
+	// Ambil User ID jika user sedang login via token JWT
+	var userIDPtr *int64
+	if val, exists := c.Get("userID"); exists {
+		if uid, ok := val.(int64); ok {
+			userIDPtr = &uid
+		}
+	}
+
+	res, err := h.orderService.CreateOrder(c.Request.Context(), userIDPtr, &req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"message": err.Error(),
+		})
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"success": true,
+		"message": "Pesanan berhasil dibuat. Silakan selesaikan pembayaran.",
+		"data":    res,
+	})
+}
+
+// SimulatePayment menyimulasikan konfirmasi pembayaran sukses dari Midtrans Sandbox (POST /api/payment/simulate)
+func (h *OrderHandler) SimulatePayment(c *gin.Context) {
+	var req model.PaymentSimulationRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"message": "Parameter Order ID wajib disertakan",
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	if err := h.orderService.SimulatePaymentSuccess(c.Request.Context(), req.OrderID); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"success": false,
+			"message": "Gagal mengonfirmasi status pembayaran",
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Pembayaran Midtrans Sandbox berhasil diverifikasi!",
+	})
+}
+
+// GetOrderDetail mengambil detail pesanan (GET /api/orders/:id)
+func (h *OrderHandler) GetOrderDetail(c *gin.Context) {
+	id := c.Param("id")
+	order, err := h.orderService.GetOrderByID(c.Request.Context(), id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"success": false,
+			"message": "Gagal memuat rincian pesanan",
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	if order == nil {
+		c.JSON(http.StatusNotFound, gin.H{
+			"success": false,
+			"message": "Pesanan tidak ditemukan",
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    order,
+	})
+}
+
+// GetCustomerOrders mengambil riwayat pesanan pembeli (GET /api/customer/orders) (PPL-05)
+func (h *OrderHandler) GetCustomerOrders(c *gin.Context) {
+	var userIDPtr *int64
+	if val, exists := c.Get("userID"); exists {
+		if uid, ok := val.(int64); ok {
+			userIDPtr = &uid
+		}
+	}
+
+	status := c.Query("status")
+	orders, err := h.orderService.GetCustomerOrders(c.Request.Context(), userIDPtr, status)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"success": false,
+			"message": "Gagal memuat riwayat pesanan",
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"count":   len(orders),
+		"data":    orders,
+	})
+}
+
+// ConfirmReceived mengonfirmasi bahwa pembeli telah menerima paket pesanan (status 'completed') (PPL-05)
+func (h *OrderHandler) ConfirmReceived(c *gin.Context) {
+	id := c.Param("id")
+	if id == "" {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"message": "ID pesanan wajib disertakan",
+		})
+		return
+	}
+
+	if err := h.orderService.ConfirmOrderReceived(c.Request.Context(), id); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"success": false,
+			"message": "Gagal mengonfirmasi penerimaan pesanan",
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Pesanan telah dikonfirmasi selesai. Terima kasih telah berbelanja di Toko Manfaat!",
+	})
+}
+
+// GetAdminOrders mengambil seluruh pesanan masuk untuk dashboard admin (GET /api/admin/orders) (PPL-08)
+func (h *OrderHandler) GetAdminOrders(c *gin.Context) {
+	status := c.Query("status")
+	orders, err := h.orderService.GetAllOrders(c.Request.Context(), status)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"success": false,
+			"message": "Gagal memuat seluruh pesanan masuk",
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"count":   len(orders),
+		"data":    orders,
+	})
+}
+
+// UpdateTracking memperbarui nomor resi kurir dan mengubah status menjadi 'shipped' (PATCH /api/admin/orders/:id/tracking) (PPL-08)
+func (h *OrderHandler) UpdateTracking(c *gin.Context) {
+	id := c.Param("id")
+	if id == "" {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"message": "ID pesanan wajib disertakan",
+		})
+		return
+	}
+
+	var req model.UpdateTrackingRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"message": "Nomor resi wajib diisi",
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	if err := h.orderService.UpdateTrackingNumber(c.Request.Context(), id, req.TrackingNumber); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"success": false,
+			"message": "Gagal memperbarui nomor resi pengiriman",
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Nomor resi kurir berhasil diinput! Pesanan beralih ke status Dalam Pengiriman.",
+	})
+}
+
+// UpdateStatus memperbarui status pesanan secara manual oleh admin (PATCH /api/admin/orders/:id/status) (PPL-08)
+func (h *OrderHandler) UpdateStatus(c *gin.Context) {
+	id := c.Param("id")
+	var req model.UpdateOrderStatusRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"message": "Status baru pesanan wajib diisi",
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	if err := h.orderService.UpdateOrderStatus(c.Request.Context(), id, req.Status); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"success": false,
+			"message": "Gagal memperbarui status pesanan",
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": fmt.Sprintf("Status pesanan berhasil diperbarui menjadi '%s'.", req.Status),
+	})
+}
+

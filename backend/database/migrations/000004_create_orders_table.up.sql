@@ -1,0 +1,28 @@
+CREATE TABLE IF NOT EXISTS orders (
+    id VARCHAR(50) PRIMARY KEY,
+    order_number VARCHAR(50) NOT NULL UNIQUE,
+    user_id BIGINT NULL,
+    customer_name VARCHAR(255) NOT NULL,
+    customer_phone VARCHAR(50) NOT NULL,
+    customer_address TEXT NOT NULL,
+    destination_city VARCHAR(150) NOT NULL,
+    destination_province VARCHAR(150) NOT NULL,
+    postal_code VARCHAR(20) DEFAULT '',
+    courier_name VARCHAR(100) NOT NULL,
+    courier_service VARCHAR(100) NOT NULL,
+    shipping_cost BIGINT NOT NULL DEFAULT 0,
+    total_weight INT NOT NULL DEFAULT 0 COMMENT 'Total berat paket dalam satuan gram',
+    items_subtotal BIGINT NOT NULL DEFAULT 0,
+    total_amount BIGINT NOT NULL DEFAULT 0,
+    payment_method VARCHAR(100) NOT NULL DEFAULT 'Midtrans Sandbox',
+    payment_status ENUM('pending', 'paid', 'failed', 'expired') NOT NULL DEFAULT 'pending',
+    status ENUM('pending', 'paid', 'shipped', 'completed', 'cancelled') NOT NULL DEFAULT 'pending',
+    tracking_number VARCHAR(100) DEFAULT '' COMMENT 'Nomor resi kurir pengiriman',
+    paid_at TIMESTAMP NULL,
+    shipped_at TIMESTAMP NULL,
+    completed_at TIMESTAMP NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_orders_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
