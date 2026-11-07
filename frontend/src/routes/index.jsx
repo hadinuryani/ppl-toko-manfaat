@@ -13,6 +13,7 @@ import { authService } from '../service';
 // Customer Pages
 import CatalogPage from '../pages/customer/CatalogPage';
 import CartPage from '../pages/customer/CartPage';
+import CustomerOrdersPage from '../pages/customer/OrdersPage';
 
 // Halaman Sementara (Placeholder) untuk Admin setelah Login (PPL-06)
 function AdminDashboardPlaceholder() {
@@ -77,6 +78,9 @@ export default function AppRoutes() {
 
         {/* [PPL-02] Keranjang Belanja & Diskon Grosir */}
         <Route path="/cart" element={<CartPage />} />
+
+        {/* [PPL-05] Riwayat & Status Pesanan Pembeli */}
+        <Route path="/orders" element={<CustomerOrdersPage />} />
       </Route>
 
       {/* 3. Rute Pemilik Toko / Admin (Admin Layout) */}

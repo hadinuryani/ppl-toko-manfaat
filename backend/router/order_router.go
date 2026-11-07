@@ -1,0 +1,39 @@
+package router
+
+import (
+	"github.com/gin-gonic/gin"
+	"github.com/hadi/backend-toko-manfaat/config"
+	"github.com/hadi/backend-toko-manfaat/handler"
+	"github.com/hadi/backend-toko-manfaat/middleware"
+)
+
+// SetupOrderRoutes mendaftarkan endpoint Pembuatan Pesanan & Pembayaran Midtrans (PPL-04, PPL-05)
+func SetupOrderRoutes(apiGroup *gin.RouterGroup, orderHandler *handler.OrderHandler, jwtCfg *config.JWTConfig) {
+	// Endpoint Pesanan Umum (Opsional JWT: membaca identitas dan peran pengguna)
+	apiGroup.POST("/orders", middleware.OptionalJWTMiddleware(jwtCfg), orderHandler.CreateOrder)
+	apiGroup.GET("/orders/:id", orderHandler.GetOrderDetail)
+
+	// Endpoint Riwayat & Konfirmasi Pesanan Pembeli (PPL-05)
+	customerOrders := apiGroup.Group("/customer/orders")
+	{
+		customerOrders.GET("", orderHandler.GetCustomerOrders)
+		customerOrders.PATCH("/:id/complete", orderHandler.ConfirmReceived)
+	}
+	apiGroup.PATCH("/orders/:id/complete", orderHandler.ConfirmReceived)
+	apiGroup.POST("/orders/:id/confirm-received", orderHandler.ConfirmReceived)
+
+	// Endpoint Manajemen Pesanan Admin, Cetak Label & Input Resi (PPL-08)
+	adminOrders := apiGroup.Group("/admin/orders")
+	{
+		adminOrders.GET("", orderHandler.GetAdminOrders)
+		adminOrders.PATCH("/:id/tracking", orderHandler.UpdateTracking)
+		adminOrders.PATCH("/:id/status", orderHandler.UpdateStatus)
+	}
+
+	// Endpoint Simulasi & Notifikasi Pembayaran Midtrans (PPL-04)
+	paymentGroup := apiGroup.Group("/payment")
+	{
+		paymentGroup.POST("/simulate", orderHandler.SimulatePayment)
+		paymentGroup.POST("/notification", orderHandler.SimulatePayment) // Webhook callback
+	}
+}

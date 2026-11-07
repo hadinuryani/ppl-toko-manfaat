@@ -86,10 +86,19 @@ func main() {
 	router.SetupCartRoutes(apiGroup, cartHandler)
 
 	// =========================================================================
+	// [PPL-05] Inisialisasi Layer Modul Riwayat & Status Pesanan Pembeli (Order)
+	// =========================================================================
+	orderRepo := repository.NewOrderRepository(db)
+	orderService := service.NewOrderService(orderRepo, prodRepo, &cfg.Payment)
+	orderHandler := handler.NewOrderHandler(orderService)
+
+	router.SetupOrderRoutes(apiGroup, orderHandler, &cfg.JWT)
+
+	// =========================================================================
 	// CATATAN SPRINT PROYEK PPL:
 	// Modul di bawah ini akan diaktifkan secara bertahap sesuai pembagian backlog:
 	// - [PPL-03] Modul Integrasi Ongkir Kurir (JNE/J&T)
-	// - [PPL-04] & [PPL-05] & [PPL-08] Modul Pesanan & Midtrans Payment
+	// - [PPL-04] & [PPL-08] Modul Midtrans Payment & Input Resi Admin
 	// - [PPL-09] Modul Estimasi Restock SMA 3 Periode
 	// - [PPL-10] Modul Dashboard Omzet & Metrik Penjualan
 	// =========================================================================
