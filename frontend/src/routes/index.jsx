@@ -15,6 +15,9 @@ import CatalogPage from '../pages/customer/CatalogPage';
 import CartPage from '../pages/customer/CartPage';
 import CustomerOrdersPage from '../pages/customer/OrdersPage';
 
+// Admin Pages (PPL-07)
+import ProductsPage from '../pages/admin/ProductsPage';
+
 // Halaman Sementara (Placeholder) untuk Admin setelah Login (PPL-06)
 function AdminDashboardPlaceholder() {
   const user = authService.getCurrentUser();
@@ -87,6 +90,9 @@ export default function AppRoutes() {
       <Route path="/admin" element={<Navigate to="/admin/dashboard" replace />} />
       <Route path="/admin" element={<AdminLayout />}>
         <Route path="dashboard" element={<AdminDashboardPlaceholder />} />
+
+        {/* [PPL-07] Master Produk & Stok ATK (CRUD) */}
+        <Route path="products" element={<ProductsPage />} />
       </Route>
 
       {/* 4. Fallback */}
