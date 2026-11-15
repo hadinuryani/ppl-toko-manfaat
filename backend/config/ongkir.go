@@ -12,9 +12,9 @@ type OngkirConfig = ShippingConfig
 
 func loadShippingConfig() ShippingConfig {
 	return ShippingConfig{
-		APIKey:       getEnv("RAJAONGKIR_API_KEY", ""),
-		BaseURL:      getEnv("RAJAONGKIR_BASE_URL", "https://api.rajaongkir.com/starter"),
-		OriginCityID: getEnv("RAJAONGKIR_ORIGIN_CITY_ID", "444"),
+		APIKey:       getEnv("RAJAONGKIR_API_KEY", "KBQLMIYc9ac0a6a1af30bb5bQYb0PHop"),
+		BaseURL:      getEnv("RAJAONGKIR_BASE_URL", "https://rajaongkir.komerce.id/api/v1"),
+		OriginCityID: getEnv("RAJAONGKIR_ORIGIN_CITY_ID", "5682"),
 	}
 }
 

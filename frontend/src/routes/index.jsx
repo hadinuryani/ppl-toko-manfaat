@@ -13,6 +13,7 @@ import { authService } from '../service';
 // Customer Pages
 import CatalogPage from '../pages/customer/CatalogPage';
 import CartPage from '../pages/customer/CartPage';
+import CheckoutPage from '../pages/customer/CheckoutPage';
 import CustomerOrdersPage from '../pages/customer/OrdersPage';
 
 // Admin Pages (PPL-07)
@@ -81,6 +82,9 @@ export default function AppRoutes() {
 
         {/* [PPL-02] Keranjang Belanja & Diskon Grosir */}
         <Route path="/cart" element={<CartPage />} />
+
+        {/* [PPL-03] & [PPL-04] Checkout, Ongkir Kurir & Midtrans Sandbox */}
+        <Route path="/checkout" element={<CheckoutPage />} />
 
         {/* [PPL-05] Riwayat & Status Pesanan Pembeli */}
         <Route path="/orders" element={<CustomerOrdersPage />} />
