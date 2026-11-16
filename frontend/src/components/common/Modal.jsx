@@ -15,6 +15,7 @@ export default function Modal({
   footer,
   size = 'md',
   closeOnBackdrop = true,
+  centered = false,
 }) {
   useEffect(() => {
     if (isOpen) {
@@ -37,27 +38,43 @@ export default function Modal({
   if (!isOpen) return null;
 
   const sizeStyles = {
-    sm: 'max-w-md',
+    sm: 'max-w-sm sm:max-w-md',
     md: 'max-w-lg',
     lg: 'max-w-2xl',
     xl: 'max-w-3xl',
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
+    <div
+      className={`fixed inset-0 z-50 flex ${
+        centered
+          ? 'items-center justify-center p-4'
+          : 'items-end sm:items-center justify-center p-0 sm:p-4'
+      } overflow-y-auto cursor-pointer`}
+      onClick={closeOnBackdrop ? onClose : undefined}
+    >
       {/* Subtle Backdrop */}
       <div
-        className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity"
-        onClick={closeOnBackdrop ? onClose : undefined}
+        className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity pointer-events-none"
       />
 
-      {/* Modal Dialog Box (Bottom Sheet on mobile, Floating Box on desktop) */}
+      {/* Modal Dialog Box (Bottom Sheet on mobile if centered=false, Centered Alert if centered=true, Floating Box on desktop) */}
       <div
-        className={`relative w-full ${sizeStyles[size] || sizeStyles.md} max-h-[92vh] sm:max-h-[88vh] rounded-t-2xl sm:rounded-xl bg-white border border-slate-200 shadow-2xl overflow-hidden z-10 flex flex-col my-0 sm:my-6 animate-in slide-in-from-bottom-4 sm:slide-in-from-bottom-2 duration-200`}
+        className={`relative w-full ${sizeStyles[size] || sizeStyles.md} max-h-[92vh] sm:max-h-[88vh] ${
+          centered
+            ? 'rounded-2xl mx-auto my-auto'
+            : 'rounded-t-2xl sm:rounded-xl my-0 sm:my-6'
+        } bg-white border border-slate-200 shadow-2xl overflow-hidden z-10 flex flex-col ${
+          centered
+            ? 'animate-in zoom-in-95 fade-in duration-150'
+            : 'animate-in slide-in-from-bottom-4 sm:slide-in-from-bottom-2 duration-200'
+        } cursor-default`}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Mobile Pull Indicator */}
-        <div className="sm:hidden w-10 h-1 bg-slate-200 rounded-full mx-auto mt-2.5 mb-1 shrink-0" />
+        {/* Mobile Pull Indicator (only for bottom sheet mode) */}
+        {!centered && (
+          <div className="sm:hidden w-10 h-1 bg-slate-200 rounded-full mx-auto mt-2.5 mb-1 shrink-0" />
+        )}
 
         {/* Header (Sticky Top) */}
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 bg-slate-50/80 shrink-0">
@@ -106,13 +123,14 @@ export function ConfirmModal({
   confirmVariant = 'danger',
   isLoading = false,
   type = 'warning', // 'warning' | 'danger' | 'info' | 'success'
+  centered = true,
 }) {
   const iconConfig = {
-    neutral: { icon: AlertTriangle, color: 'text-slate-800 bg-slate-100 border-slate-200' },
-    warning: { icon: AlertTriangle, color: 'text-slate-800 bg-slate-100 border-slate-200' },
-    danger: { icon: AlertTriangle, color: 'text-slate-800 bg-slate-100 border-slate-200' },
-    info: { icon: Info, color: 'text-slate-800 bg-slate-100 border-slate-200' },
-    success: { icon: CheckCircle2, color: 'text-slate-800 bg-slate-100 border-slate-200' },
+    neutral: { icon: AlertTriangle, color: 'text-slate-700 bg-slate-100 border-slate-200' },
+    warning: { icon: AlertTriangle, color: 'text-amber-700 bg-amber-50 border-amber-200' },
+    danger: { icon: AlertTriangle, color: 'text-rose-600 bg-rose-50 border-rose-200' },
+    info: { icon: Info, color: 'text-blue-600 bg-blue-50 border-blue-200' },
+    success: { icon: CheckCircle2, color: 'text-emerald-600 bg-emerald-50 border-emerald-200' },
   };
 
   const IconComponent = iconConfig[type]?.icon || AlertTriangle;
@@ -124,6 +142,7 @@ export function ConfirmModal({
       onClose={onClose}
       size="sm"
       title={title}
+      centered={centered}
       footer={
         <>
           <Button variant="ghost" size="sm" onClick={onClose} disabled={isLoading}>

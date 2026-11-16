@@ -24,12 +24,55 @@ export default function RegisterPage() {
     email: '',
     password: '',
   });
+  const [formErrors, setFormErrors] = useState({});
+
+  const handleFieldChange = (field, value) => {
+    setFormData((prev) => ({ ...prev, [field]: value }));
+    if (formErrors[field]) {
+      setFormErrors((prev) => {
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      });
+    }
+  };
+
+  const validate = () => {
+    const errs = {};
+    if (!formData.name.trim()) {
+      errs.name = 'Nama lengkap wajib diisi.';
+    } else if (formData.name.trim().length < 3) {
+      errs.name = 'Nama minimal 3 karakter.';
+    }
+
+    if (!formData.phone.trim()) {
+      errs.phone = 'Nomor telepon / WhatsApp wajib diisi.';
+    } else if (!/^[0-9+\-\s]{10,15}$/.test(formData.phone.trim())) {
+      errs.phone = 'Nomor telepon tidak valid (10-15 digit angka).';
+    }
+
+    if (!formData.email.trim()) {
+      errs.email = 'Alamat email wajib diisi.';
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
+      errs.email = 'Format email tidak valid (contoh: nama@email.com).';
+    }
+
+    if (!formData.password) {
+      errs.password = 'Kata sandi wajib diisi.';
+    } else if (formData.password.length < 6) {
+      errs.password = 'Kata sandi minimal 6 karakter.';
+    }
+
+    return errs;
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (formData.password.length < 6) {
-      toast.error('Kata sandi harus minimal 6 karakter.');
+    const errs = validate();
+    if (Object.keys(errs).length > 0) {
+      setFormErrors(errs);
+      toast.error('Silakan lengkapi seluruh isian formulir dengan benar.', 'Validasi Gagal');
       return;
     }
 
@@ -49,8 +92,14 @@ export default function RegisterPage() {
       setIsLoading(false);
 
       // Email sudah terdaftar (409 Conflict) atau validasi gagal (400 Bad Request)
-      if (err.status === 409 || err.status === 400) {
-        toast.error(err.message || 'Pendaftaran gagal. Periksa data kembali.');
+      if (err.status === 409) {
+        setFormErrors({ email: 'Email ini sudah terdaftar. Silakan gunakan email lain.' });
+        toast.error(err.message || 'Email sudah terdaftar. Gunakan email lain.', 'Pendaftaran Gagal');
+        return;
+      }
+
+      if (err.status === 400) {
+        toast.error(err.message || 'Pendaftaran gagal. Periksa data kembali.', 'Validasi Ditolak');
         return;
       }
 
@@ -94,61 +143,97 @@ export default function RegisterPage() {
             </div>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-3 pt-1">
+          <form onSubmit={handleSubmit} noValidate className="space-y-3 pt-1">
             <div>
               <label className="text-xs font-semibold text-slate-700 block mb-1">
-                Nama Lengkap
+                Nama Lengkap <span className="text-rose-500 font-bold">*</span>
               </label>
               <input
                 type="text"
-                required
                 placeholder="Ahmad Hadi"
                 value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:border-[#356BF3] outline-none"
+                onChange={(e) => handleFieldChange('name', e.target.value)}
+                className={`w-full rounded-xl px-3 py-2 text-xs text-slate-900 outline-none transition-all ${
+                  formErrors.name
+                    ? 'border-2 border-rose-500 bg-rose-50/30 text-rose-900 focus:border-rose-600 focus:ring-2 focus:ring-rose-500/20 placeholder:text-rose-300'
+                    : 'bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#356BF3]'
+                }`}
               />
+              {formErrors.name && (
+                <p className="text-[11px] font-semibold text-rose-600 flex items-center gap-1 mt-1 animate-fadeIn">
+                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0"></span>
+                  {formErrors.name}
+                </p>
+              )}
             </div>
 
             <div>
               <label className="text-xs font-semibold text-slate-700 block mb-1">
-                Nomor WhatsApp / Telepon
+                Nomor WhatsApp / Telepon <span className="text-rose-500 font-bold">*</span>
               </label>
               <input
                 type="text"
-                required
                 placeholder="081234567890"
                 value={formData.phone}
-                onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:border-[#356BF3] outline-none font-mono"
+                onChange={(e) => handleFieldChange('phone', e.target.value)}
+                className={`w-full rounded-xl px-3 py-2 text-xs text-slate-900 outline-none font-mono transition-all ${
+                  formErrors.phone
+                    ? 'border-2 border-rose-500 bg-rose-50/30 text-rose-900 focus:border-rose-600 focus:ring-2 focus:ring-rose-500/20 placeholder:text-rose-300'
+                    : 'bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#356BF3]'
+                }`}
               />
+              {formErrors.phone && (
+                <p className="text-[11px] font-semibold text-rose-600 flex items-center gap-1 mt-1 animate-fadeIn">
+                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0"></span>
+                  {formErrors.phone}
+                </p>
+              )}
             </div>
 
             <div>
               <label className="text-xs font-semibold text-slate-700 block mb-1">
-                Email
+                Email <span className="text-rose-500 font-bold">*</span>
               </label>
               <input
                 type="email"
-                required
                 placeholder="nama@email.com"
                 value={formData.email}
-                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:border-[#356BF3] outline-none"
+                onChange={(e) => handleFieldChange('email', e.target.value)}
+                className={`w-full rounded-xl px-3 py-2 text-xs text-slate-900 outline-none transition-all ${
+                  formErrors.email
+                    ? 'border-2 border-rose-500 bg-rose-50/30 text-rose-900 focus:border-rose-600 focus:ring-2 focus:ring-rose-500/20 placeholder:text-rose-300'
+                    : 'bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#356BF3]'
+                }`}
               />
+              {formErrors.email && (
+                <p className="text-[11px] font-semibold text-rose-600 flex items-center gap-1 mt-1 animate-fadeIn">
+                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0"></span>
+                  {formErrors.email}
+                </p>
+              )}
             </div>
 
             <div>
               <label className="text-xs font-semibold text-slate-700 block mb-1">
-                Password
+                Password <span className="text-rose-500 font-bold">*</span>
               </label>
               <input
                 type="password"
-                required
                 placeholder="Minimal 6 karakter"
                 value={formData.password}
-                onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:border-[#356BF3] outline-none font-mono"
+                onChange={(e) => handleFieldChange('password', e.target.value)}
+                className={`w-full rounded-xl px-3 py-2 text-xs text-slate-900 outline-none font-mono transition-all ${
+                  formErrors.password
+                    ? 'border-2 border-rose-500 bg-rose-50/30 text-rose-900 focus:border-rose-600 focus:ring-2 focus:ring-rose-500/20 placeholder:text-rose-300'
+                    : 'bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#356BF3]'
+                }`}
               />
+              {formErrors.password && (
+                <p className="text-[11px] font-semibold text-rose-600 flex items-center gap-1 mt-1 animate-fadeIn">
+                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0"></span>
+                  {formErrors.password}
+                </p>
+              )}
             </div>
 
             <Button
