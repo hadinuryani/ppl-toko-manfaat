@@ -32,11 +32,40 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
+  const [errors, setErrors] = useState({});
+
+  const validate = () => {
+    const errs = {};
+    if (!email.trim()) {
+      errs.email = 'Alamat email wajib diisi.';
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      errs.email = 'Format email tidak valid (contoh: nama@email.com).';
+    }
+
+    if (!password) {
+      errs.password = 'Kata sandi wajib diisi.';
+    }
+    return errs;
+  };
+
+  const handleFieldChange = (field, value) => {
+    if (field === 'email') setEmail(value);
+    if (field === 'password') setPassword(value);
+    if (errors[field]) {
+      setErrors((prev) => {
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      });
+    }
+  };
 
   const handleLogin = async (e) => {
     e.preventDefault();
-    if (!email.trim() || !password.trim()) {
-      toast.error('Silakan masukkan email dan kata sandi Anda.');
+    const errs = validate();
+    if (Object.keys(errs).length > 0) {
+      setErrors(errs);
+      toast.error('Silakan lengkapi formulir login sesuai petunjuk.', 'Validasi Gagal');
       return;
     }
 
@@ -63,6 +92,10 @@ export default function LoginPage() {
 
       // Tangani respon error dari backend (kredensial salah / bad request)
       if (err.status === 401 || err.status === 400) {
+        setErrors({
+          email: 'Kredensial tidak cocok',
+          password: 'Periksa kembali kata sandi Anda',
+        });
         toast.error(err.message || 'Kombinasi email atau kata sandi salah. Silakan periksa kembali.', 'Gagal Masuk');
         return;
       }
@@ -108,42 +141,58 @@ export default function LoginPage() {
           </div>
 
           {/* Form Login Terpadu */}
-          <form onSubmit={handleLogin} className="space-y-4">
+          <form onSubmit={handleLogin} noValidate className="space-y-4">
             {/* Input Email */}
             <div className="space-y-1.5">
               <label className="text-xs font-bold uppercase tracking-wider text-slate-700 block">
-                Alamat Email
+                Alamat Email <span className="text-rose-500 font-bold ml-0.5">*</span>
               </label>
               <div className="relative">
                 <input
                   type="email"
-                  required
                   placeholder="nama@email.com"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-3 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-[#356BF3] focus:ring-2 focus:ring-[#356BF3]/10 outline-none transition-all"
+                  onChange={(e) => handleFieldChange('email', e.target.value)}
+                  className={`w-full rounded-xl pl-9 pr-3 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition-all ${
+                    errors.email
+                      ? 'border-2 border-rose-500 bg-rose-50/30 text-rose-900 focus:border-rose-600 focus:ring-2 focus:ring-rose-500/20 placeholder:text-rose-300'
+                      : 'bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#356BF3] focus:ring-2 focus:ring-[#356BF3]/10'
+                  }`}
                 />
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Mail className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none transition-colors ${
+                  errors.email ? 'text-rose-500' : 'text-slate-400'
+                }`} />
               </div>
+              {errors.email && (
+                <p className="text-[11px] font-semibold text-rose-600 flex items-center gap-1 mt-1 animate-fadeIn">
+                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0"></span>
+                  {errors.email}
+                </p>
+              )}
             </div>
 
             {/* Input Password */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-bold uppercase tracking-wider text-slate-700 block">
-                  Kata Sandi
+                  Kata Sandi <span className="text-rose-500 font-bold ml-0.5">*</span>
                 </label>
               </div>
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
-                  required
                   placeholder="••••••••"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-10 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-[#356BF3] focus:ring-2 focus:ring-[#356BF3]/10 outline-none transition-all font-mono"
+                  onChange={(e) => handleFieldChange('password', e.target.value)}
+                  className={`w-full rounded-xl pl-9 pr-10 py-2.5 text-xs text-slate-900 placeholder:text-slate-400 outline-none transition-all font-mono ${
+                    errors.password
+                      ? 'border-2 border-rose-500 bg-rose-50/30 text-rose-900 focus:border-rose-600 focus:ring-2 focus:ring-rose-500/20 placeholder:text-rose-300'
+                      : 'bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#356BF3] focus:ring-2 focus:ring-[#356BF3]/10'
+                  }`}
                 />
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Lock className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none transition-colors ${
+                  errors.password ? 'text-rose-500' : 'text-slate-400'
+                }`} />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
@@ -153,6 +202,12 @@ export default function LoginPage() {
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
+              {errors.password && (
+                <p className="text-[11px] font-semibold text-rose-600 flex items-center gap-1 mt-1 animate-fadeIn">
+                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0"></span>
+                  {errors.password}
+                </p>
+              )}
             </div>
 
             {/* Ingat Saya Checkbox */}

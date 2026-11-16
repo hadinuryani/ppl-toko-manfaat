@@ -1,7 +1,9 @@
-import React from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import React, { useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { LogOut } from 'lucide-react';
 import logo from '../../assets/logo-white.png';
+import { authService } from '../../service';
+import { ConfirmModal } from '../common';
 
 /**
  * Desktop Admin Sidebar Component - Dark Royal Navy Theme
@@ -15,7 +17,15 @@ export default function AdminSidebar({
   onLogout,
 }) {
   const location = useLocation();
+  const navigate = useNavigate();
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const isActive = (path) => location.pathname === path;
+
+  const handleExecuteLogout = () => {
+    setLogoutConfirmOpen(false);
+    authService.logout();
+    navigate('/login');
+  };
 
   return (
     <aside
@@ -116,7 +126,7 @@ export default function AdminSidebar({
         >
           <button
             type="button"
-            onClick={onLogout}
+            onClick={() => setLogoutConfirmOpen(true)}
             title="Keluar Sesi Admin"
             className={`flex items-center rounded-xl text-xs font-semibold text-[#A6BFDE] hover:text-white hover:bg-white/10 border border-transparent transition-colors cursor-pointer group ${
               isOpen ? 'w-full gap-3 px-3.5 py-2.5' : 'p-2.5 justify-center'
@@ -127,6 +137,19 @@ export default function AdminSidebar({
           </button>
         </div>
       </div>
+
+      {/* Modal Konfirmasi Logout Sesi Admin */}
+      <ConfirmModal
+        isOpen={logoutConfirmOpen}
+        onClose={() => setLogoutConfirmOpen(false)}
+        onConfirm={handleExecuteLogout}
+        title="Konfirmasi Keluar Sesi Admin"
+        message="Apakah Anda yakin ingin keluar dari sesi Dashboard Admin? Setiap perubahan data atau pengaturan yang belum disimpan akan dibatalkan."
+        confirmText="Ya, Keluar Sesi"
+        cancelText="Batal"
+        confirmVariant="danger"
+        type="warning"
+      />
     </aside>
   );
 }

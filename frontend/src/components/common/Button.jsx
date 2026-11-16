@@ -18,12 +18,12 @@ export default function Button({
   onClick,
   ...props
 }) {
-  const baseStyles = 'inline-flex items-center justify-center transition-all duration-150 rounded-lg focus:outline-none focus:ring-2 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed select-none cursor-pointer';
+  const baseStyles = 'inline-flex items-center justify-center transition-all duration-150 rounded-lg focus:outline-none focus:ring-2 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed select-none cursor-pointer touch-manipulation active:scale-[0.98]';
 
   const sizeStyles = {
-    sm: 'text-xs px-2.5 py-1.5 gap-1.5 font-medium',
-    md: 'text-sm px-3.5 py-2 gap-2 font-medium',
-    lg: 'text-sm px-5 py-2.5 gap-2.5 font-semibold',
+    sm: 'text-xs px-3 sm:px-2.5 py-2 sm:py-1.5 gap-1.5 font-medium min-h-[36px] sm:min-h-0',
+    md: 'text-sm px-4 sm:px-3.5 py-2.5 sm:py-2 gap-2 font-medium min-h-[40px] sm:min-h-0',
+    lg: 'text-sm sm:text-base px-5 py-3 sm:py-2.5 gap-2.5 font-semibold min-h-[44px] sm:min-h-[40px]',
   };
 
   const variantStyles = {

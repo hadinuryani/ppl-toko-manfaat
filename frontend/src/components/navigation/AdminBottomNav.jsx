@@ -7,11 +7,14 @@ import { Link, useLocation } from 'react-router-dom';
  */
 export default function AdminBottomNav({ menuItems = [] }) {
   const location = useLocation();
-  const isActive = (path) => location.pathname === path;
+  const isActive = (path) => {
+    if (path === '/') return location.pathname === '/' || location.pathname === '/catalog';
+    return location.pathname.startsWith(path);
+  };
 
   return (
     <nav className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 lg:hidden shadow-[0_-4px_16px_rgba(0,0,0,0.04)]">
-      <div className="grid grid-cols-4 h-16 max-w-lg mx-auto px-1">
+      <div className="grid grid-cols-5 h-16 max-w-lg mx-auto px-0.5">
         {menuItems.map((item) => {
           const active = isActive(item.path);
           const Icon = item.icon;
@@ -20,7 +23,7 @@ export default function AdminBottomNav({ menuItems = [] }) {
             <Link
               key={item.path}
               to={item.path}
-              className={`flex flex-col items-center justify-center gap-1 relative transition-colors ${
+              className={`flex flex-col items-center justify-center gap-1 relative transition-all touch-manipulation active:scale-95 ${
                 active
                   ? 'text-slate-950 font-black'
                   : 'text-slate-500 hover:text-slate-800'
