@@ -34,6 +34,6 @@ func SetupOrderRoutes(apiGroup *gin.RouterGroup, orderHandler *handler.OrderHand
 	paymentGroup := apiGroup.Group("/payment")
 	{
 		paymentGroup.POST("/simulate", orderHandler.SimulatePayment)
-		paymentGroup.POST("/notification", orderHandler.SimulatePayment) // Webhook callback
+		paymentGroup.POST("/notification", orderHandler.HandlePaymentNotification) // Webhook callback
 	}
 }

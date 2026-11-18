@@ -227,6 +227,14 @@ export default function CheckoutPage() {
   const [selectedBank, setSelectedBank] = useState('BCA');
   const [isProcessing, setIsProcessing] = useState(false);
   const [copiedVA, setCopiedVA] = useState(false);
+  const [qrImgError, setQrImgError] = useState(false);
+  const [pendingSnap, setPendingSnap] = useState(null);
+
+  const checkoutFingerprint = JSON.stringify({
+    city: customer.city,
+    courier: selectedCourier?.id || '',
+    items: cartItems.map((i) => [i.id, Number(i.qty) || 1]),
+  });
 
   const virtualAccounts = {
     BCA: '8801234899123456',
@@ -258,6 +266,48 @@ export default function CheckoutPage() {
     setTimeout(() => setCopiedVA(false), 2000);
   };
 
+  const openMidtransSnapPopup = (snapToken, orderId, orderNumber, createdOrderData) => {
+    setSnapModalOpen(false);
+    window.snap.pay(snapToken, {
+      onSuccess: async () => {
+        try {
+          await orderService.simulatePayment(orderId);
+        } catch (syncErr) {
+          console.warn('Sinkronisasi status bayar lokal gagal:', syncErr?.message);
+        }
+        setPendingSnap(null);
+        addOrder(createdOrderData);
+        setIsProcessing(false);
+        toast.success(
+          `Pembayaran Midtrans berhasil! Pesanan #${orderNumber} sedang diproses.`,
+          'Transaksi Berhasil'
+        );
+        navigate('/orders');
+      },
+      onPending: () => {
+        setPendingSnap(null);
+        addOrder({ ...createdOrderData, status: 'pending', paidAt: null });
+        setIsProcessing(false);
+        toast.info(
+          `Pesanan #${orderNumber} menunggu penyelesaian pembayaran.`,
+          'Menunggu Pembayaran'
+        );
+        navigate('/orders');
+      },
+      onError: () => {
+        setIsProcessing(false);
+        toast.error(
+          'Pembayaran gagal diproses oleh Midtrans Sandbox. Silakan coba lagi.',
+          'Pembayaran Gagal'
+        );
+      },
+      onClose: () => {
+        setIsProcessing(false);
+        toast.warning('Popup Midtrans ditutup sebelum pembayaran diselesaikan.');
+      },
+    });
+  };
+
   const handleSimulatePaymentSuccess = async () => {
     if (isAdmin) {
       toast.error('Akun Admin/Pemilik Toko tidak dapat melakukan pembelian barang.');
@@ -270,6 +320,21 @@ export default function CheckoutPage() {
     }
 
     setIsProcessing(true);
+
+    // Jika sudah ada Snap Token pending untuk keranjang/kurir yang sama (setelah user menutup popup), buka ulang tanpa membuat order ganda
+    if (
+      pendingSnap &&
+      pendingSnap.fingerprint === checkoutFingerprint &&
+      typeof window.snap?.pay === 'function'
+    ) {
+      openMidtransSnapPopup(
+        pendingSnap.snapToken,
+        pendingSnap.orderId,
+        pendingSnap.orderNumber,
+        pendingSnap.createdOrder
+      );
+      return;
+    }
 
     const now = new Date();
     const pad = (n) => String(n).padStart(2, '0');
@@ -307,9 +372,6 @@ export default function CheckoutPage() {
       const res = await orderService.createOrder(apiPayload);
 
       if (res && res.order) {
-        // 2. Simulasikan Verifikasi Pembayaran Sukses dari Midtrans Sandbox
-        await orderService.simulatePayment(res.order.id);
-
         const createdOrder = {
           id: res.order.id,
           orderNumber: res.order.order_number,
@@ -339,6 +401,27 @@ export default function CheckoutPage() {
           shippingCost: res.order.shipping_cost ?? shippingCost,
           totalAmount: res.order.total_amount ?? totalAmount,
         };
+
+        // 2. Jika backend menerbitkan Snap Token live dari Midtrans Sandbox, simpan cache & buka popup Midtrans Snap resmi (PPL-04)
+        const isLiveSnapToken =
+          typeof res.snap_token === 'string' &&
+          res.snap_token.trim() !== '' &&
+          !res.snap_token.startsWith('midtrans-snap-');
+
+        if (isLiveSnapToken && typeof window.snap?.pay === 'function') {
+          setPendingSnap({
+            fingerprint: checkoutFingerprint,
+            snapToken: res.snap_token,
+            orderId: res.order.id,
+            orderNumber: res.order.order_number,
+            createdOrder,
+          });
+          openMidtransSnapPopup(res.snap_token, res.order.id, res.order.order_number, createdOrder);
+          return;
+        }
+
+        // Fallback: Simulasikan Verifikasi Pembayaran Sukses dari Midtrans Sandbox lokal
+        await orderService.simulatePayment(res.order.id);
 
         addOrder(createdOrder);
         setIsProcessing(false);
@@ -815,11 +898,20 @@ export default function CheckoutPage() {
               {/* QRIS Tab */}
               {paymentTab === 'qris' && (
                 <div className="text-center space-y-2 py-1">
-                  <div className="w-36 h-36 bg-slate-50 border border-slate-200 rounded-xl mx-auto flex items-center justify-center p-2">
-                    <QrCode className="w-28 h-28 text-slate-800 stroke-[1.2]" />
+                  <div className="w-36 h-36 bg-slate-50 border border-slate-200 rounded-xl mx-auto flex items-center justify-center p-2 overflow-hidden">
+                    {!qrImgError ? (
+                      <img
+                        src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=00020101021226680016ID.CO.TOKOMANFAAT.WWW0118936009980000000001021500000000000000005204541153033605802ID5912TOKO%20MANFAAT6010BOJONEGORO6304D1A4"
+                        alt="QRIS Toko Manfaat"
+                        onError={() => setQrImgError(true)}
+                        className="w-32 h-32 object-contain"
+                      />
+                    ) : (
+                      <QrCode className="w-28 h-28 text-slate-800 stroke-[1.2]" />
+                    )}
                   </div>
                   <p className="text-[11px] text-slate-500">
-                    Scan dengan GoPay, OVO, atau mobile banking.
+                    Scan dengan GoPay, OVO, atau mobile banking, atau lanjutkan ke popup Midtrans Sandbox.
                   </p>
                 </div>
               )}

@@ -1,9 +1,16 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha512"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
+	"net/http"
 	"strings"
 	"time"
 
@@ -12,11 +19,15 @@ import (
 	"github.com/hadi/backend-toko-manfaat/repository"
 )
 
+// ErrInvalidMidtransSignature menandakan signature_key webhook Midtrans tidak valid
+var ErrInvalidMidtransSignature = errors.New("signature_key notifikasi Midtrans tidak valid")
+
 // OrderService mendefinisikan alur pembuatan pesanan & integrasi Midtrans Sandbox (PPL-04, PPL-05, PPL-08)
 type OrderService interface {
 	CreateOrder(ctx context.Context, userID *int64, req *model.CreateOrderRequest) (*model.CreateOrderResponse, error)
 	Create(ctx context.Context, userID *int64, req *model.CreateOrderRequest) (*model.CreateOrderResponse, error)
 	SimulatePaymentSuccess(ctx context.Context, orderID string) error
+	HandlePaymentNotification(ctx context.Context, req *model.MidtransNotificationRequest) (string, error)
 	ConfirmOrderReceived(ctx context.Context, orderID string) error
 	GetOrderByID(ctx context.Context, id string) (*model.Order, error)
 	FindByID(ctx context.Context, id string) (*model.Order, error)
@@ -32,6 +43,7 @@ type orderService struct {
 	orderRepo   repository.OrderRepository
 	productRepo repository.ProductRepository
 	paymentCfg  *config.PaymentConfig
+	httpClient  *http.Client
 }
 
 // NewOrderService membuat instance OrderService baru
@@ -44,14 +56,18 @@ func NewOrderService(
 		orderRepo:   orderRepo,
 		productRepo: productRepo,
 		paymentCfg:  paymentCfg,
+		httpClient: &http.Client{
+			Timeout: 8 * time.Second,
+		},
 	}
 }
 
 // CreateOrder memproses checkout, memotong stok, dan menerbitkan token pembayaran Midtrans Sandbox
 func (s *orderService) CreateOrder(ctx context.Context, userID *int64, req *model.CreateOrderRequest) (*model.CreateOrderResponse, error) {
 	now := time.Now()
-	orderID := fmt.Sprintf("ORD-%s", now.Format("20060102150405"))
-	orderNumber := fmt.Sprintf("TM-ORD-%04d", rand.Intn(9000)+1000)
+	suffix := rand.Intn(9000) + 1000
+	orderID := fmt.Sprintf("ORD-%s-%04d", now.Format("20060102150405"), suffix)
+	orderNumber := fmt.Sprintf("TM-%s-%04d", now.Format("060102150405"), suffix)
 
 	var orderItems []model.OrderItem
 	var itemsSubtotal int64 = 0
@@ -149,19 +165,23 @@ func (s *orderService) CreateOrder(ctx context.Context, userID *int64, req *mode
 		return nil, fmt.Errorf("gagal membuat pesanan di database: %w", err)
 	}
 
-	// 3. Bangun token & kredensial Midtrans Sandbox (PPL-04)
+	// 3. Terbitkan token Midtrans Snap Live Sandbox (PPL-04) dengan fallback simulasi otomatis jika offline/key kosong
 	snapToken := fmt.Sprintf("midtrans-snap-%s", orderNumber)
 	redirectURL := fmt.Sprintf("https://app.sandbox.midtrans.com/snap/v2/vtweb/%s", snapToken)
 
-	vaNumber := ""
-	if strings.Contains(strings.ToLower(paymentMethod), "bca") {
-		vaNumber = "8801234899123456"
-	} else if strings.Contains(strings.ToLower(paymentMethod), "mandiri") {
+	if liveSnap, err := s.requestMidtransSnapToken(ctx, order); err == nil && liveSnap != nil {
+		snapToken = liveSnap.Token
+		redirectURL = liveSnap.RedirectURL
+	}
+
+	vaNumber := "8801234899123456" // Default BCA VA
+	lowerMethod := strings.ToLower(paymentMethod)
+	if strings.Contains(lowerMethod, "mandiri") {
 		vaNumber = "8910234899123456"
-	} else if strings.Contains(strings.ToLower(paymentMethod), "bni") {
+	} else if strings.Contains(lowerMethod, "bni") {
 		vaNumber = "9880234899123456"
-	} else {
-		vaNumber = "8801234899123456" // Default BCA VA
+	} else if strings.Contains(lowerMethod, "bri") {
+		vaNumber = "1280234899123456"
 	}
 
 	return &model.CreateOrderResponse{
@@ -169,13 +189,148 @@ func (s *orderService) CreateOrder(ctx context.Context, userID *int64, req *mode
 		SnapToken:   snapToken,
 		RedirectURL: redirectURL,
 		VANumber:    vaNumber,
-		QRCodeURL:   "https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=00020101021226680016ID.CO.TOKOMANFAAT.WWW0118936009980000000001021500000000000000005204541153033605802ID5912TOKO MANFAAT6008SIDOARJO6304D1A4",
+		QRCodeURL:   "https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=00020101021226680016ID.CO.TOKOMANFAAT.WWW0118936009980000000001021500000000000000005204541153033605802ID5912TOKO MANFAAT6010BOJONEGORO6304D1A4",
 	}, nil
 }
 
-// SimulatePaymentSuccess menyimulasikan notifikasi sukses dari Midtrans Sandbox
+type midtransSnapResponse struct {
+	Token       string `json:"token"`
+	RedirectURL string `json:"redirect_url"`
+}
+
+func (s *orderService) hasLiveMidtransServerKey() bool {
+	if s.paymentCfg == nil {
+		return false
+	}
+	key := strings.TrimSpace(s.paymentCfg.ServerKey)
+	lower := strings.ToLower(key)
+	return key != "" && !strings.Contains(lower, "xxxx")
+}
+
+// requestMidtransSnapToken memanggil endpoint Midtrans Snap Sandbox API untuk mendapatkan token transaksi asli
+func (s *orderService) requestMidtransSnapToken(ctx context.Context, order *model.Order) (*midtransSnapResponse, error) {
+	if !s.hasLiveMidtransServerKey() {
+		return nil, fmt.Errorf("server key midtrans belum dikonfigurasi")
+	}
+
+	payload := map[string]interface{}{
+		"transaction_details": map[string]interface{}{
+			"order_id":     order.ID,
+			"gross_amount": order.TotalAmount,
+		},
+		"customer_details": map[string]interface{}{
+			"first_name": order.CustomerName,
+			"phone":      order.CustomerPhone,
+			"shipping_address": map[string]interface{}{
+				"first_name":  order.CustomerName,
+				"phone":       order.CustomerPhone,
+				"address":     order.CustomerAddress,
+				"city":        order.DestinationCity,
+				"postal_code": order.PostalCode,
+			},
+		},
+		"enabled_payments": []string{"qris", "gopay", "bca_va", "bni_va", "bri_va", "echannel"},
+	}
+
+	bodyBytes, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.paymentCfg.SnapURL(), bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, err
+	}
+
+	auth := base64.StdEncoding.EncodeToString([]byte(strings.TrimSpace(s.paymentCfg.ServerKey) + ":"))
+	req.Header.Set("Authorization", "Basic "+auth)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+
+	client := s.httpClient
+	if client == nil {
+		client = &http.Client{Timeout: 8 * time.Second}
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		return nil, fmt.Errorf("midtrans snap HTTP status %d", resp.StatusCode)
+	}
+
+	var snapResp midtransSnapResponse
+	if err := json.NewDecoder(resp.Body).Decode(&snapResp); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(snapResp.Token) == "" {
+		return nil, fmt.Errorf("midtrans tidak mengembalikan snap token")
+	}
+
+	return &snapResp, nil
+}
+
+// SimulatePaymentSuccess menyimulasikan konfirmasi pembayaran sukses dari Midtrans Sandbox
 func (s *orderService) SimulatePaymentSuccess(ctx context.Context, orderID string) error {
 	return s.orderRepo.UpdatePaymentSuccess(ctx, orderID)
+}
+
+// HandlePaymentNotification memverifikasi webhook callback Midtrans (wajib SHA-512 signature_key saat ServerKey live aktif) (PPL-04)
+func (s *orderService) HandlePaymentNotification(ctx context.Context, req *model.MidtransNotificationRequest) (string, error) {
+	// 1. Verifikasi signature_key SHA-512 wajib saat ServerKey Midtrans live aktif
+	if s.hasLiveMidtransServerKey() {
+		sig := strings.TrimSpace(req.SignatureKey)
+		if sig == "" {
+			return "", ErrInvalidMidtransSignature
+		}
+		raw := req.OrderID + req.StatusCode + req.GrossAmount + strings.TrimSpace(s.paymentCfg.ServerKey)
+		sum := sha512.Sum512([]byte(raw))
+		expectedSig := hex.EncodeToString(sum[:])
+		if !strings.EqualFold(expectedSig, sig) {
+			return "", ErrInvalidMidtransSignature
+		}
+	}
+
+	txStatus := strings.ToLower(strings.TrimSpace(req.TransactionStatus))
+	fraudStatus := strings.ToLower(strings.TrimSpace(req.FraudStatus))
+
+	// Kompatibilitas fallback: jika payload tanpa transaction_status (mode non-live), anggap settlement
+	if txStatus == "" {
+		txStatus = "settlement"
+	}
+
+	switch txStatus {
+	case "capture":
+		if fraudStatus == "challenge" {
+			return "pending", nil
+		}
+		if err := s.orderRepo.UpdatePaymentSuccess(ctx, req.OrderID); err != nil {
+			return "", err
+		}
+		return "paid", nil
+	case "settlement":
+		if err := s.orderRepo.UpdatePaymentSuccess(ctx, req.OrderID); err != nil {
+			return "", err
+		}
+		return "paid", nil
+	case "pending":
+		return "pending", nil
+	case "expire":
+		if err := s.orderRepo.UpdatePaymentFailed(ctx, req.OrderID, "expired"); err != nil {
+			return "", err
+		}
+		return "expired", nil
+	case "deny", "cancel":
+		if err := s.orderRepo.UpdatePaymentFailed(ctx, req.OrderID, "failed"); err != nil {
+			return "", err
+		}
+		return "cancelled", nil
+	default:
+		return txStatus, nil
+	}
 }
 
 // GetOrderByID mengambil detail pesanan berdasarkan ID
