@@ -99,7 +99,20 @@ func (s *orderService) CreateOrder(ctx context.Context, userID *int64, req *mode
 		totalWeight += itemWeight
 	}
 
-	totalAmount := itemsSubtotal + req.ShippingCost
+	// Hitung ulang & verifikasi ongkir di sisi server (PPL-03) untuk mencegah manipulasi ongkir dari klien
+	verifiedShippingCost, err := calculateAuthoritativeShippingCost(
+		ctx,
+		req.DestinationCity,
+		totalWeight,
+		req.CourierName,
+		req.CourierService,
+		req.ShippingCost,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	totalAmount := itemsSubtotal + verifiedShippingCost
 
 	paymentMethod := strings.TrimSpace(req.PaymentMethod)
 	if paymentMethod == "" {
@@ -118,7 +131,7 @@ func (s *orderService) CreateOrder(ctx context.Context, userID *int64, req *mode
 		PostalCode:          strings.TrimSpace(req.PostalCode),
 		CourierName:         strings.TrimSpace(req.CourierName),
 		CourierService:      strings.TrimSpace(req.CourierService),
-		ShippingCost:        req.ShippingCost,
+		ShippingCost:        verifiedShippingCost,
 		TotalWeight:         totalWeight,
 		ItemsSubtotal:       itemsSubtotal,
 		TotalAmount:         totalAmount,
