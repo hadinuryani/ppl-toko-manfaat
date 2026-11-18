@@ -8,7 +8,7 @@
  * =============================================================================
  */
 
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   CreditCard,
@@ -38,32 +38,75 @@ export default function CheckoutPage() {
   } = useCart();
 
   const loggedInUser = authService.getCurrentUser();
+  const [isAdmin, setIsAdmin] = useState(() => authService.isAdmin());
 
-  // Form Penerima
+  useEffect(() => {
+    const handleAuthChange = () => {
+      setIsAdmin(authService.isAdmin());
+    };
+    window.addEventListener('tm:auth-changed', handleAuthChange);
+    return () => window.removeEventListener('tm:auth-changed', handleAuthChange);
+  }, []);
+
+  // Form Penerima (tanpa alamat dummy bawaan)
   const [customer, setCustomer] = useState(() => ({
-    name: loggedInUser?.name || 'Budi Santoso',
-    phone: loggedInUser?.phone || '081234567890',
-    address: 'Jl. Dharmawangsa No. 29, RT 02 / RW 05, Gubeng',
+    name: loggedInUser?.name || '',
+    phone: loggedInUser?.phone || '',
+    address: '',
     city: 'Kota Surabaya',
     province: 'Jawa Timur',
     postalCode: '60286',
   }));
+  const [customerErrors, setCustomerErrors] = useState({});
 
+  const handleCustomerChange = (field, value) => {
+    setCustomer((prev) => ({ ...prev, [field]: value }));
+    if (customerErrors[field]) {
+      setCustomerErrors((prev) => {
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      });
+    }
+  };
+
+  // Sinkron dengan master kota tujuan backend (PPL-03)
   const initialCities = [
-    { name: 'Kota Surabaya', province: 'Jawa Timur', rateMultiplier: 1.0 },
-    { name: 'Kab. Sidoarjo', province: 'Jawa Timur', rateMultiplier: 0.9 },
-    { name: 'Kab. Gresik', province: 'Jawa Timur', rateMultiplier: 1.15 },
-    { name: 'Kota Malang', province: 'Jawa Timur', rateMultiplier: 1.3 },
-    { name: 'Kota Mojokerto', province: 'Jawa Timur', rateMultiplier: 1.15 },
-    { name: 'Kota Pasuruan', province: 'Jawa Timur', rateMultiplier: 1.2 },
-    { name: 'Kota Semarang', province: 'Jawa Tengah', rateMultiplier: 1.5 },
-    { name: 'Kota Yogyakarta', province: 'DI Yogyakarta', rateMultiplier: 1.5 },
-    { name: 'Kota Bandung', province: 'Jawa Barat', rateMultiplier: 1.7 },
-    { name: 'Kota Jakarta Selatan', province: 'DKI Jakarta', rateMultiplier: 1.8 },
+    { name: 'Kab. Bojonegoro', province: 'Jawa Timur', postalCode: '62191', rateMultiplier: 0.85 },
+    { name: 'Kota Surabaya', province: 'Jawa Timur', postalCode: '60286', rateMultiplier: 1.0 },
+    { name: 'Kab. Sidoarjo', province: 'Jawa Timur', postalCode: '61254', rateMultiplier: 1.05 },
+    { name: 'Kab. Gresik', province: 'Jawa Timur', postalCode: '61111', rateMultiplier: 1.0 },
+    { name: 'Kota Malang', province: 'Jawa Timur', postalCode: '65111', rateMultiplier: 1.25 },
+    { name: 'Kota Mojokerto', province: 'Jawa Timur', postalCode: '61311', rateMultiplier: 1.1 },
+    { name: 'Kota Pasuruan', province: 'Jawa Timur', postalCode: '67111', rateMultiplier: 1.2 },
+    { name: 'Kota Semarang', province: 'Jawa Tengah', postalCode: '50131', rateMultiplier: 1.4 },
+    { name: 'Kota Yogyakarta', province: 'DI Yogyakarta', postalCode: '55121', rateMultiplier: 1.45 },
+    { name: 'Kota Bandung', province: 'Jawa Barat', postalCode: '40111', rateMultiplier: 1.7 },
+    { name: 'Kota Jakarta Selatan', province: 'DKI Jakarta', postalCode: '12110', rateMultiplier: 1.8 },
+    { name: 'Kota Denpasar', province: 'Bali', postalCode: '80111', rateMultiplier: 1.9 },
   ];
 
   const [cities, setCities] = useState(initialCities);
   const [apiCouriers, setApiCouriers] = useState(null);
+  const shippingKey = `${customer.city}|${Math.max(1, totalWeight)}`;
+  const [loadedShippingKey, setLoadedShippingKey] = useState(null);
+  const isLoadingShipping = loadedShippingKey !== shippingKey;
+
+  const handleCitySelect = (cityName) => {
+    const foundCity = cities.find((c) => c.name === cityName);
+    setCustomer((prev) => ({
+      ...prev,
+      city: cityName,
+      province: foundCity?.province || prev.province,
+      postalCode: foundCity?.postalCode || prev.postalCode,
+    }));
+    setCustomerErrors((prev) => {
+      const next = { ...prev };
+      delete next.city;
+      if (foundCity?.postalCode) delete next.postalCode;
+      return next;
+    });
+  };
 
   // Berat Pembulatan Kurir (Minimum 1 kg)
   const weightInKg = Math.max(1, Math.ceil(totalWeight / 1000));
@@ -91,9 +134,10 @@ export default function CheckoutPage() {
     };
   }, []);
 
-  // Hitung Tarif Ongkir Realtime dari Backend API Kurir (PPL-03)
+  // Hitung Tarif Ongkir Realtime dari Backend API Kurir (PPL-03) dengan derived loading state
   useEffect(() => {
     let isMounted = true;
+
     shippingService
       .calculateCost({
         destination_city: customer.city,
@@ -110,15 +154,21 @@ export default function CheckoutPage() {
               cost: s.cost,
             }))
           );
+        } else if (isMounted) {
+          setApiCouriers(null);
         }
       })
       .catch(() => {
         if (isMounted) setApiCouriers(null);
+      })
+      .finally(() => {
+        if (isMounted) setLoadedShippingKey(shippingKey);
       });
+
     return () => {
       isMounted = false;
     };
-  }, [customer.city, totalWeight]);
+  }, [customer.city, totalWeight, shippingKey]);
 
   // Layanan Kurir Default (Simulasi/Fallback)
   const defaultCourierOptions = [
@@ -139,7 +189,7 @@ export default function CheckoutPage() {
     {
       id: 'jnt-ez',
       courierName: 'J&T Express',
-      service: 'EZ',
+      service: 'EZ (Reguler Standard)',
       etd: '1-2 Hari',
       baseRate: 12000,
     },
@@ -190,7 +240,7 @@ export default function CheckoutPage() {
     if (snapModalOpen) {
       document.body.style.overflow = 'hidden';
       const handleKeyDown = (e) => {
-        if (e.key === 'Escape') setSnapModalOpen(false);
+        if (e.key === 'Escape' && !isProcessing) setSnapModalOpen(false);
       };
       window.addEventListener('keydown', handleKeyDown);
       return () => {
@@ -200,7 +250,7 @@ export default function CheckoutPage() {
     } else {
       document.body.style.overflow = 'unset';
     }
-  }, [snapModalOpen]);
+  }, [snapModalOpen, isProcessing]);
 
   const handleCopyVA = () => {
     navigator.clipboard.writeText(virtualAccounts[selectedBank]);
@@ -209,8 +259,13 @@ export default function CheckoutPage() {
   };
 
   const handleSimulatePaymentSuccess = async () => {
-    if (authService.isAdmin()) {
+    if (isAdmin) {
       toast.error('Akun Admin/Pemilik Toko tidak dapat melakukan pembelian barang.');
+      return;
+    }
+
+    if (!selectedCourier) {
+      toast.error('Pilihan kurir pengiriman belum tersedia. Silakan pilih ulang kota tujuan.');
       return;
     }
 
@@ -224,13 +279,19 @@ export default function CheckoutPage() {
         ? 'Midtrans QRIS (Sandbox)'
         : `Midtrans ${selectedBank} Virtual Account (Sandbox)`;
 
+    const resolvedProvince = currentCity?.province || customer.province || 'Jawa Timur';
+    const customerSnapshot = {
+      ...customer,
+      province: resolvedProvince,
+    };
+
     const apiPayload = {
-      customer_name: customer.name,
-      customer_phone: customer.phone,
-      customer_address: customer.address,
-      destination_city: customer.city,
-      destination_province: currentCity?.province || 'Jawa Timur',
-      postal_code: customer.postalCode,
+      customer_name: customerSnapshot.name,
+      customer_phone: customerSnapshot.phone,
+      customer_address: customerSnapshot.address,
+      destination_city: customerSnapshot.city,
+      destination_province: resolvedProvince,
+      postal_code: customerSnapshot.postalCode,
       courier_name: selectedCourier.courierName,
       courier_service: `${selectedCourier.service} (${selectedCourier.etd})`,
       shipping_cost: shippingCost,
@@ -253,11 +314,11 @@ export default function CheckoutPage() {
           id: res.order.id,
           orderNumber: res.order.order_number,
           createdAt: orderDate,
-          customer: { ...customer },
+          customer: customerSnapshot,
           courier: {
             name: selectedCourier.courierName,
             service: `${selectedCourier.service} (${selectedCourier.etd})`,
-            cost: shippingCost,
+            cost: res.order.shipping_cost ?? shippingCost,
           },
           trackingNumber: '',
           status: 'paid',
@@ -275,8 +336,8 @@ export default function CheckoutPage() {
             subtotal: item.subtotal,
           })),
           itemsSubtotal: cartSubtotal,
-          shippingCost,
-          totalAmount,
+          shippingCost: res.order.shipping_cost ?? shippingCost,
+          totalAmount: res.order.total_amount ?? totalAmount,
         };
 
         addOrder(createdOrder);
@@ -299,7 +360,7 @@ export default function CheckoutPage() {
       id: `ORD-${Date.now()}`,
       orderNumber: `TM-ORD-${randomOrderNum}`,
       createdAt: orderDate,
-      customer: { ...customer },
+      customer: customerSnapshot,
       courier: {
         name: selectedCourier.courierName,
         service: `${selectedCourier.service} (${selectedCourier.etd})`,
@@ -334,12 +395,22 @@ export default function CheckoutPage() {
 
   if (cartItems.length === 0) {
     return (
-      <div className="py-16 text-center space-y-3">
-        <Package className="w-8 h-8 text-slate-300 mx-auto" />
-        <h2 className="text-sm font-bold text-slate-900">Keranjang Kosong</h2>
-        <div>
-          <Link to="/" className="text-xs font-semibold text-[#356BF3] hover:underline">
-            Kembali ke Katalog
+      <div className="py-16 text-center space-y-4 max-w-sm mx-auto">
+        <div className="w-16 h-16 rounded-2xl bg-blue-50 text-[#356BF3] flex items-center justify-center mx-auto border border-blue-100 shadow-2xs">
+          <Package className="w-8 h-8 stroke-[1.5]" />
+        </div>
+        <div className="space-y-1">
+          <h2 className="text-base font-bold text-slate-900">Keranjang Belanja Kosong</h2>
+          <p className="text-xs text-slate-500">
+            Anda belum memilih produk ATK apapun untuk diproses ke pembayaran.
+          </p>
+        </div>
+        <div className="pt-1">
+          <Link
+            to="/"
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#356BF3] hover:bg-[#2563EB] text-white text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95 touch-manipulation"
+          >
+            <span>Mulai Belanja di Katalog</span>
           </Link>
         </div>
       </div>
@@ -349,7 +420,7 @@ export default function CheckoutPage() {
   return (
     <div className="space-y-5">
       {/* Banner Peringatan jika login sebagai Admin */}
-      {authService.isAdmin() && (
+      {isAdmin && (
         <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div>
             <span className="font-bold block">Perhatian: Akun Admin Tidak Dapat Belanja</span>
@@ -368,7 +439,7 @@ export default function CheckoutPage() {
 
       {/* Header */}
       <div className="flex items-center justify-between border-b border-slate-200/80 pb-3">
-        <h1 className="text-base font-bold text-slate-900 tracking-tight">
+        <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
           Checkout Pesanan
         </h1>
         <Link
@@ -391,41 +462,82 @@ export default function CheckoutPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="text-slate-600 block mb-1">Nama Penerima</label>
+                <label className="text-slate-700 font-semibold block mb-1">
+                  Nama Penerima <span className="text-rose-500 font-bold">*</span>
+                </label>
                 <input
                   type="text"
                   value={customer.name}
-                  onChange={(e) => setCustomer({ ...customer, name: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-[#356BF3] outline-none"
+                  onChange={(e) => handleCustomerChange('name', e.target.value)}
+                  placeholder="Nama lengkap penerima"
+                  className={`w-full rounded-lg px-3 py-2 text-slate-900 text-xs transition-all outline-none ${
+                    customerErrors.name
+                      ? 'border border-rose-500 bg-rose-50/30 text-rose-900 focus:border-rose-600 focus:ring-2 focus:ring-rose-500/20'
+                      : 'border border-slate-300 bg-white hover:border-slate-400 focus:border-[#356BF3] focus:ring-2 focus:ring-[#356BF3]/15'
+                  }`}
                 />
+                {customerErrors.name && (
+                  <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1 animate-in fade-in">
+                    <span>&bull;</span>
+                    <span>{customerErrors.name}</span>
+                  </p>
+                )}
               </div>
 
               <div>
-                <label className="text-slate-600 block mb-1">No. Telepon / WhatsApp</label>
+                <label className="text-slate-700 font-semibold block mb-1">
+                  No. Telepon / WhatsApp <span className="text-rose-500 font-bold">*</span>
+                </label>
                 <input
                   type="text"
                   value={customer.phone}
-                  onChange={(e) => setCustomer({ ...customer, phone: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-[#356BF3] outline-none font-mono"
+                  onChange={(e) => handleCustomerChange('phone', e.target.value)}
+                  placeholder="081234567890"
+                  className={`w-full rounded-lg px-3 py-2 text-slate-900 text-xs transition-all outline-none font-mono ${
+                    customerErrors.phone
+                      ? 'border border-rose-500 bg-rose-50/30 text-rose-900 focus:border-rose-600 focus:ring-2 focus:ring-rose-500/20'
+                      : 'border border-slate-300 bg-white hover:border-slate-400 focus:border-[#356BF3] focus:ring-2 focus:ring-[#356BF3]/15'
+                  }`}
                 />
+                {customerErrors.phone && (
+                  <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1 animate-in fade-in">
+                    <span>&bull;</span>
+                    <span>{customerErrors.phone}</span>
+                  </p>
+                )}
               </div>
 
               <div className="sm:col-span-2">
-                <label className="text-slate-600 block mb-1">Alamat Lengkap</label>
+                <label className="text-slate-700 font-semibold block mb-1">
+                  Alamat Lengkap <span className="text-rose-500 font-bold">*</span>
+                </label>
                 <textarea
                   rows={2}
                   value={customer.address}
-                  onChange={(e) => setCustomer({ ...customer, address: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-[#356BF3] outline-none resize-none"
+                  onChange={(e) => handleCustomerChange('address', e.target.value)}
+                  placeholder="Nama jalan, nomor rumah, RT/RW, kelurahan, kecamatan"
+                  className={`w-full rounded-lg px-3 py-2 text-slate-900 text-xs transition-all outline-none resize-none ${
+                    customerErrors.address
+                      ? 'border border-rose-500 bg-rose-50/30 text-rose-900 focus:border-rose-600 focus:ring-2 focus:ring-rose-500/20'
+                      : 'border border-slate-300 bg-white hover:border-slate-400 focus:border-[#356BF3] focus:ring-2 focus:ring-[#356BF3]/15'
+                  }`}
                 />
+                {customerErrors.address && (
+                  <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1 animate-in fade-in">
+                    <span>&bull;</span>
+                    <span>{customerErrors.address}</span>
+                  </p>
+                )}
               </div>
 
               <div>
-                <label className="text-slate-600 block mb-1">Kota Tujuan</label>
+                <label className="text-slate-700 font-semibold block mb-1">
+                  Kota Tujuan <span className="text-rose-500 font-bold">*</span>
+                </label>
                 <select
                   value={customer.city}
-                  onChange={(e) => setCustomer({ ...customer, city: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-[#356BF3] outline-none cursor-pointer"
+                  onChange={(e) => handleCitySelect(e.target.value)}
+                  className="w-full bg-white border border-slate-300 hover:border-slate-400 focus:border-[#356BF3] focus:ring-2 focus:ring-[#356BF3]/15 rounded-lg px-3 py-2 text-slate-900 outline-none cursor-pointer transition-colors"
                 >
                   {cities.map((c) => (
                     <option key={c.name} value={c.name}>
@@ -436,13 +548,28 @@ export default function CheckoutPage() {
               </div>
 
               <div>
-                <label className="text-slate-600 block mb-1">Kode Pos</label>
+                <label className="text-slate-700 font-semibold block mb-1">
+                  Kode Pos <span className="text-rose-500 font-bold">*</span>
+                </label>
                 <input
                   type="text"
+                  inputMode="numeric"
+                  maxLength={5}
                   value={customer.postalCode}
-                  onChange={(e) => setCustomer({ ...customer, postalCode: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-slate-900 focus:bg-white focus:border-[#356BF3] outline-none font-mono"
+                  onChange={(e) => handleCustomerChange('postalCode', e.target.value)}
+                  placeholder="Contoh: 60286"
+                  className={`w-full rounded-lg px-3 py-2 text-slate-900 text-xs transition-all outline-none font-mono ${
+                    customerErrors.postalCode
+                      ? 'border border-rose-500 bg-rose-50/30 text-rose-900 focus:border-rose-600 focus:ring-2 focus:ring-rose-500/20'
+                      : 'border border-slate-300 bg-white hover:border-slate-400 focus:border-[#356BF3] focus:ring-2 focus:ring-[#356BF3]/15'
+                  }`}
                 />
+                {customerErrors.postalCode && (
+                  <p className="mt-1 text-[11px] text-rose-600 font-medium flex items-center gap-1 animate-in fade-in">
+                    <span>&bull;</span>
+                    <span>{customerErrors.postalCode}</span>
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -450,39 +577,64 @@ export default function CheckoutPage() {
           {/* 2. Pilihan Kurir */}
           <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Pilihan Kurir
-              </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Pilihan Kurir
+                </h2>
+                {isLoadingShipping && (
+                  <span className="inline-flex items-center gap-1 text-[11px] text-[#356BF3] font-medium">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    <span>Menghitung ongkir...</span>
+                  </span>
+                )}
+              </div>
               <span className="text-[11px] text-slate-400 font-mono">
                 Berat: {weightInKg} kg
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div
+              className={`grid grid-cols-1 sm:grid-cols-2 gap-2.5 transition-opacity ${
+                isLoadingShipping ? 'opacity-60 pointer-events-none' : 'opacity-100'
+              }`}
+            >
               {courierList.map((courier) => {
                 const cost = courier.cost;
-                const isSelected = selectedCourierId === courier.id;
+                const isSelected = selectedCourier?.id === courier.id;
 
                 return (
                   <div
                     key={courier.id}
                     onClick={() => setSelectedCourierId(courier.id)}
-                    className={`p-3 rounded-lg border transition-colors cursor-pointer flex items-center justify-between ${
+                    className={`p-3 rounded-xl border-2 transition-all cursor-pointer flex items-center justify-between touch-manipulation active:scale-[0.99] ${
                       isSelected
-                        ? 'border-[#356BF3] bg-blue-50/50'
+                        ? 'border-[#356BF3] bg-blue-50/60 shadow-2xs'
                         : 'border-slate-200 hover:border-slate-300 bg-white'
                     }`}
                   >
-                    <div>
-                      <span className="font-semibold text-xs text-slate-900 block">
-                        {courier.courierName}
-                      </span>
-                      <span className="text-[11px] text-slate-400 block">
-                        {courier.service} &bull; {courier.etd}
-                      </span>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {/* Radio Circle Indicator */}
+                      <div
+                        className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                          isSelected
+                            ? 'bg-[#356BF3] text-white'
+                            : 'border border-slate-300 bg-white'
+                        }`}
+                      >
+                        {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                      </div>
+
+                      <div className="min-w-0">
+                        <span className="font-semibold text-xs text-slate-900 block truncate">
+                          {courier.courierName}
+                        </span>
+                        <span className="text-[11px] text-slate-400 block truncate">
+                          {courier.service} &bull; {courier.etd}
+                        </span>
+                      </div>
                     </div>
 
-                    <span className="font-mono text-xs font-bold text-slate-900">
+                    <span className="font-mono text-xs font-bold text-slate-900 shrink-0 ml-2">
                       {formatRupiah(cost)}
                     </span>
                   </div>
@@ -526,8 +678,10 @@ export default function CheckoutPage() {
               </div>
 
               <div className="flex items-center justify-between">
-                <span>Ongkir ({selectedCourier.courierName})</span>
-                <span className="font-mono text-slate-900">{formatRupiah(shippingCost)}</span>
+                <span>Ongkir ({selectedCourier?.courierName || 'Kurir'})</span>
+                <span className="font-mono text-slate-900">
+                  {isLoadingShipping ? 'Menghitung...' : formatRupiah(shippingCost)}
+                </span>
               </div>
 
               <div className="border-t border-slate-100 pt-2.5 flex items-center justify-between">
@@ -538,7 +692,7 @@ export default function CheckoutPage() {
               </div>
             </div>
 
-            {authService.isAdmin() ? (
+            {isAdmin ? (
               <div className="space-y-2">
                 <button
                   type="button"
@@ -552,17 +706,44 @@ export default function CheckoutPage() {
             ) : (
               <button
                 type="button"
+                disabled={isLoadingShipping || !selectedCourier}
                 onClick={() => {
-                  if (!customer.name.trim() || !customer.phone.trim() || !customer.address.trim()) {
-                    toast.warning('Silakan lengkapi Nama, No. Telepon, dan Alamat pengiriman terlebih dahulu.');
+                  const errors = {};
+                  if (!customer.name.trim()) errors.name = 'Nama penerima wajib diisi.';
+                  if (!customer.phone.trim()) {
+                    errors.phone = 'Nomor WhatsApp / telepon wajib diisi.';
+                  } else if (!/^[0-9+\-\s]{8,16}$/.test(customer.phone.trim())) {
+                    errors.phone = 'Format nomor telepon minimal 8 digit.';
+                  }
+                  if (!customer.address.trim()) errors.address = 'Alamat jalan & nomor rumah wajib diisi.';
+                  if (!customer.postalCode.trim()) {
+                    errors.postalCode = 'Kode pos wajib diisi.';
+                  } else if (!/^\d{5}$/.test(customer.postalCode.trim())) {
+                    errors.postalCode = 'Kode pos harus terdiri dari 5 digit angka.';
+                  }
+
+                  if (Object.keys(errors).length > 0) {
+                    setCustomerErrors(errors);
+                    toast.error('Mohon lengkapi data penerima yang ditandai merah.', 'Alamat Belum Lengkap');
                     return;
                   }
+
+                  setCustomerErrors({});
                   setSnapModalOpen(true);
                 }}
-                className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[#356BF3] hover:bg-[#2563EB] active:scale-[0.99] text-white text-xs font-bold transition-all cursor-pointer shadow-xs"
+                className="w-full flex items-center justify-center gap-2 py-3 sm:py-2.5 px-4 rounded-xl sm:rounded-lg bg-[#356BF3] hover:bg-[#2563EB] active:scale-[0.99] text-white text-sm sm:text-xs font-bold transition-all cursor-pointer shadow-xs min-h-[44px] sm:min-h-0 touch-manipulation disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                <CreditCard className="w-4 h-4" />
-                <span>Pilih Pembayaran</span>
+                {isLoadingShipping ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Menghitung Ongkir...</span>
+                  </>
+                ) : (
+                  <>
+                    <CreditCard className="w-4 h-4" />
+                    <span>Pilih Pembayaran</span>
+                  </>
+                )}
               </button>
             )}
           </div>
@@ -572,14 +753,14 @@ export default function CheckoutPage() {
       {/* Modal Pembayaran Midtrans Snap */}
       {snapModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
-          onClick={() => setSnapModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto cursor-pointer"
+          onClick={() => !isProcessing && setSnapModalOpen(false)}
         >
           {/* Backdrop */}
-          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity" />
+          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity pointer-events-none" />
 
           <div
-            className="relative bg-white rounded-t-2xl sm:rounded-xl shadow-2xl border border-slate-200 w-full max-w-sm max-h-[92vh] sm:max-h-[88vh] overflow-hidden flex flex-col z-10 animate-in slide-in-from-bottom-4 sm:slide-in-from-bottom-2 duration-200"
+            className="relative bg-white rounded-t-2xl sm:rounded-xl shadow-2xl border border-slate-200 w-full max-w-sm max-h-[92vh] sm:max-h-[88vh] overflow-hidden flex flex-col z-10 animate-in slide-in-from-bottom-4 sm:slide-in-from-bottom-2 duration-200 cursor-default"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Mobile Pull Indicator */}
@@ -593,8 +774,9 @@ export default function CheckoutPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setSnapModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-200/50 cursor-pointer transition-colors"
+                disabled={isProcessing}
+                onClick={() => !isProcessing && setSnapModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-200/50 cursor-pointer transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 title="Tutup (Esc)"
               >
                 <X className="w-4 h-4" />
@@ -692,7 +874,7 @@ export default function CheckoutPage() {
                 type="button"
                 disabled={isProcessing}
                 onClick={handleSimulatePaymentSuccess}
-                className="w-full flex items-center justify-center gap-1.5 py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                className="w-full flex items-center justify-center gap-1.5 py-3 sm:py-2.5 px-4 rounded-xl sm:rounded-lg bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm sm:text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 min-h-[44px] sm:min-h-0 touch-manipulation"
               >
                 {isProcessing ? (
                   <>
