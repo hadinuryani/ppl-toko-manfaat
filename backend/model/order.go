@@ -78,6 +78,17 @@ type PaymentSimulationRequest struct {
 	PaymentStatus string `json:"payment_status"` // default: "paid"
 }
 
+// MidtransNotificationRequest payload webhook callback dari Midtrans Sandbox (PPL-04)
+type MidtransNotificationRequest struct {
+	OrderID           string `json:"order_id" binding:"required"`
+	StatusCode        string `json:"status_code"`
+	GrossAmount       string `json:"gross_amount"`
+	SignatureKey      string `json:"signature_key"`
+	TransactionStatus string `json:"transaction_status"`
+	FraudStatus       string `json:"fraud_status"`
+	PaymentType       string `json:"payment_type"`
+}
+
 // UpdateTrackingRequest payload input nomor resi kurir oleh admin (PPL-08)
 type UpdateTrackingRequest struct {
 	TrackingNumber string `json:"tracking_number" binding:"required"`

@@ -1,8 +1,10 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/hadi/backend-toko-manfaat/model"
@@ -79,7 +81,11 @@ func (h *OrderHandler) SimulatePayment(c *gin.Context) {
 	}
 
 	if err := h.orderService.SimulatePaymentSuccess(c.Request.Context(), req.OrderID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
+		statusCode := http.StatusInternalServerError
+		if strings.Contains(strings.ToLower(err.Error()), "tidak ditemukan") {
+			statusCode = http.StatusNotFound
+		}
+		c.JSON(statusCode, gin.H{
 			"success": false,
 			"message": "Gagal mengonfirmasi status pembayaran",
 			"error":   err.Error(),
@@ -90,6 +96,46 @@ func (h *OrderHandler) SimulatePayment(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "Pembayaran Midtrans Sandbox berhasil diverifikasi!",
+	})
+}
+
+// HandlePaymentNotification memproses webhook callback resmi dari Midtrans (POST /api/payment/notification) (PPL-04)
+func (h *OrderHandler) HandlePaymentNotification(c *gin.Context) {
+	var req model.MidtransNotificationRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"message": "Payload notifikasi Midtrans tidak valid (order_id wajib diisi)",
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	newStatus, err := h.orderService.HandlePaymentNotification(c.Request.Context(), &req)
+	if err != nil {
+		if errors.Is(err, service.ErrInvalidMidtransSignature) {
+			c.JSON(http.StatusUnauthorized, gin.H{
+				"success": false,
+				"message": "Signature notifikasi Midtrans tidak valid",
+			})
+			return
+		}
+		statusCode := http.StatusInternalServerError
+		if strings.Contains(strings.ToLower(err.Error()), "tidak ditemukan") {
+			statusCode = http.StatusNotFound
+		}
+		c.JSON(statusCode, gin.H{
+			"success": false,
+			"message": "Gagal memproses notifikasi pembayaran Midtrans",
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": fmt.Sprintf("Notifikasi Midtrans berhasil diproses (status: %s)", newStatus),
+		"status":  newStatus,
 	})
 }
 
