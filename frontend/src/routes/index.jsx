@@ -16,8 +16,9 @@ import CartPage from '../pages/customer/CartPage';
 import CheckoutPage from '../pages/customer/CheckoutPage';
 import CustomerOrdersPage from '../pages/customer/OrdersPage';
 
-// Admin Pages (PPL-07)
+// Admin Pages (PPL-07, PPL-08)
 import ProductsPage from '../pages/admin/ProductsPage';
+import AdminOrdersPage from '../pages/admin/OrdersPage';
 
 // Halaman Sementara (Placeholder) untuk Admin setelah Login (PPL-06)
 function AdminDashboardPlaceholder() {
@@ -97,6 +98,9 @@ export default function AppRoutes() {
 
         {/* [PPL-07] Master Produk & Stok ATK (CRUD) */}
         <Route path="products" element={<ProductsPage />} />
+
+        {/* [PPL-08] Pesanan Masuk, Cetak Label & Input Resi Kurir */}
+        <Route path="orders" element={<AdminOrdersPage />} />
       </Route>
 
       {/* 4. Fallback */}

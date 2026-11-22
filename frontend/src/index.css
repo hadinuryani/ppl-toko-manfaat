@@ -82,3 +82,40 @@ button,
 .font-heading {
   font-family: var(--font-heading);
 }
+
+/* Print Optimization untuk Label Pengiriman Toko Manfaat */
+@media print {
+  @page {
+    size: auto;
+    margin: 0;
+  }
+  html, body {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  body * {
+    visibility: hidden;
+  }
+  .print-shipping-label,
+  .print-shipping-label * {
+    visibility: visible;
+  }
+  .print-shipping-label {
+    position: absolute;
+    left: 0;
+    top: 10mm;
+    right: 0;
+    max-width: 580px;
+    margin: 0 auto;
+    padding: 20px;
+    border: 2px solid #000000 !important;
+    border-radius: 12px;
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    box-shadow: none !important;
+  }
+}
