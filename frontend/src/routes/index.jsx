@@ -16,9 +16,10 @@ import CartPage from '../pages/customer/CartPage';
 import CheckoutPage from '../pages/customer/CheckoutPage';
 import CustomerOrdersPage from '../pages/customer/OrdersPage';
 
-// Admin Pages (PPL-07, PPL-08)
+// Admin Pages (PPL-07, PPL-08, PPL-09)
 import ProductsPage from '../pages/admin/ProductsPage';
 import AdminOrdersPage from '../pages/admin/OrdersPage';
+import RestockPage from '../pages/admin/RestockPage';
 
 // Halaman Sementara (Placeholder) untuk Admin setelah Login (PPL-06)
 function AdminDashboardPlaceholder() {
@@ -101,6 +102,9 @@ export default function AppRoutes() {
 
         {/* [PPL-08] Pesanan Masuk, Cetak Label & Input Resi Kurir */}
         <Route path="orders" element={<AdminOrdersPage />} />
+
+        {/* [PPL-09] Peramalan Kebutuhan Restock (SMA 3 Periode) */}
+        <Route path="restock" element={<RestockPage />} />
       </Route>
 
       {/* 4. Fallback */}
