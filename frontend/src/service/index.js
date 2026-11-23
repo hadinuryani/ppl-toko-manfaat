@@ -4,3 +4,4 @@ export { default as productService } from './productService';
 export { default as cartService } from './cartService';
 export { default as shippingService } from './shippingService';
 export { default as orderService, normalizeOrder } from './orderService';
+export { default as restockService } from './restockService';

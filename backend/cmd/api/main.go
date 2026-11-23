@@ -103,10 +103,17 @@ func main() {
 	router.SetupShippingRoutes(apiGroup, shippingHandler)
 
 	// =========================================================================
+	// [PPL-09] Inisialisasi Layer Modul Estimasi Restock SMA 3 Periode
+	// =========================================================================
+	salesHistoryRepo := repository.NewSalesHistoryRepository(db)
+	restockService := service.NewRestockService(salesHistoryRepo)
+	restockHandler := handler.NewRestockHandler(restockService)
+
+	router.SetupRestockRoutes(apiGroup, restockHandler, &cfg.JWT)
+
+	// =========================================================================
 	// CATATAN SPRINT PROYEK PPL:
 	// Modul di bawah ini akan diaktifkan secara bertahap sesuai pembagian backlog:
-	// - [PPL-04] & [PPL-08] Modul Midtrans Payment & Input Resi Admin
-	// - [PPL-09] Modul Estimasi Restock SMA 3 Periode
 	// - [PPL-10] Modul Dashboard Omzet & Metrik Penjualan
 	// =========================================================================
 
