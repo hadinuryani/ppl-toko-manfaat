@@ -112,10 +112,13 @@ func main() {
 	router.SetupRestockRoutes(apiGroup, restockHandler, &cfg.JWT)
 
 	// =========================================================================
-	// CATATAN SPRINT PROYEK PPL:
-	// Modul di bawah ini akan diaktifkan secara bertahap sesuai pembagian backlog:
-	// - [PPL-10] Modul Dashboard Omzet & Metrik Penjualan
+	// [PPL-10] Inisialisasi Layer Modul Ringkasan Penjualan & Dashboard Omzet
 	// =========================================================================
+	dashboardRepo := repository.NewDashboardRepository(db)
+	dashboardService := service.NewDashboardService(dashboardRepo, orderRepo)
+	dashboardHandler := handler.NewDashboardHandler(dashboardService)
+
+	router.SetupDashboardRoutes(apiGroup, dashboardHandler, &cfg.JWT)
 
 	// Jalankan Server HTTP Gin
 	serverAddr := fmt.Sprintf(":%s", cfg.App.Port)
