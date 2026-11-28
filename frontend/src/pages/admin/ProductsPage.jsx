@@ -6,17 +6,17 @@
  * =============================================================================
  */
 
-import React, { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import {
   Plus,
   Search,
   Edit2,
   Trash2,
   UploadCloud,
-  Image,
   Package,
-  X,
   Check,
+  Sparkles,
+  X,
 } from 'lucide-react';
 import {
   Button,
@@ -27,7 +27,7 @@ import {
   useToast,
 } from '../../components/common';
 import { productService } from '../../service';
-import { formatRupiah } from '../../utils/formatters';
+import { formatRupiah, getImageUrl } from '../../utils/formatters';
 
 export default function ProductsPage() {
   const toast = useToast();
@@ -73,6 +73,9 @@ export default function ProductsPage() {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [productToDelete, setProductToDelete] = useState(null);
   const [imageInputMode, setImageInputMode] = useState('file'); // 'file' | 'url'
+  const [formErrors, setFormErrors] = useState({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Form State
   const initialForm = {
@@ -90,6 +93,17 @@ export default function ProductsPage() {
   };
   const [formData, setFormData] = useState(initialForm);
 
+  const handleFieldChange = (field, value) => {
+    setFormData((prev) => ({ ...prev, [field]: value }));
+    if (formErrors[field]) {
+      setFormErrors((prev) => {
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      });
+    }
+  };
+
   // Filter Data Produk
   const filteredProducts = products.filter((p) => {
     const matchSearch =
@@ -105,12 +119,14 @@ export default function ProductsPage() {
   const handleOpenAdd = () => {
     setEditingProduct(null);
     setFormData(initialForm);
+    setFormErrors({});
     setImageInputMode('file');
     setFormModalOpen(true);
   };
 
   const handleOpenEdit = (product) => {
     setEditingProduct(product);
+    setFormErrors({});
     setFormData({
       name: product.name,
       category: product.category,
@@ -128,6 +144,59 @@ export default function ProductsPage() {
     setFormModalOpen(true);
   };
 
+  // Generator SKU Cerdas (Hybrid: Otomatis tersusun namun tetap bebas diedit)
+  const handleGenerateSku = () => {
+    const categoryPrefixMap = {
+      'Buku & Kertas': 'BK',
+      'Alat Tulis': 'AT',
+      'Peralatan Kantor': 'PK',
+      'Organisasi & Arsip': 'AR',
+      'Kebutuhan Sekolah': 'KS',
+      'Aksesoris & Lainnya': 'AK',
+    };
+
+    const prefix = categoryPrefixMap[formData.category] || 'ATK';
+    const cleanName = formData.name.trim();
+
+    let namePart = '';
+    if (cleanName) {
+      const words = cleanName
+        .replace(/[^a-zA-Z0-9\s]/g, '')
+        .split(/\s+/)
+        .filter(Boolean);
+
+      const parts = [];
+      for (const w of words.slice(0, 4)) {
+        if (/^\d+[a-zA-Z]*$/.test(w) || /^[a-zA-Z]+\d+$/.test(w)) {
+          // Token angka/tipe varian (misal: '2B', '38', 'A4')
+          parts.push(w.toUpperCase());
+        } else {
+          // Huruf awal suku kata
+          parts.push(w[0].toUpperCase());
+        }
+      }
+      namePart = parts.join('');
+    }
+
+    // Pastikan kode unik terhadap daftar produk yang ada
+    let generated = '';
+    let isDuplicate = true;
+    let attempts = 0;
+
+    while (isDuplicate && attempts < 30) {
+      const randomSuffix = Math.floor(100 + Math.random() * 900);
+      generated = namePart ? `${prefix}-${namePart}-${randomSuffix}` : `${prefix}-${randomSuffix}`;
+
+      isDuplicate = products.some(
+        (p) => p.sku && p.sku.toLowerCase() === generated.toLowerCase() && p.id !== editingProduct?.id
+      );
+      attempts++;
+    }
+
+    handleFieldChange('sku', generated);
+    toast.info(`Kode SKU "${generated}" berhasil digenerate otomatis.`, 'SKU Otomatis');
+  };
+
   // Handler Upload Gambar dari File Komputer (PPL-07)
   const handleImageFileChange = async (e) => {
     const file = e.target.files?.[0];
@@ -138,6 +207,10 @@ export default function ProductsPage() {
       return;
     }
 
+    // Tampilkan preview instan lokal menggunakan ObjectURL
+    const localPreview = URL.createObjectURL(file);
+    setFormData((prev) => ({ ...prev, image: localPreview }));
+
     try {
       // Coba upload file ke backend static storage (PPL-07)
       const uploadedUrl = await productService.uploadImage(file);
@@ -146,8 +219,8 @@ export default function ProductsPage() {
         toast.success('Foto produk berhasil diunggah ke server!', 'Foto Terpilih');
         return;
       }
-    } catch {
-      // Fallback base64 lokal jika server offline
+    } catch (err) {
+      console.warn('Gagal upload ke server, menggunakan penyimpanan lokal:', err);
     }
 
     const reader = new FileReader();
@@ -164,20 +237,82 @@ export default function ProductsPage() {
   // Submit Tambah / Edit (PPL-07)
   const handleSaveProduct = async (e) => {
     e.preventDefault();
-    if (!formData.name.trim() || !formData.sku.trim()) {
-      toast.error('Nama produk dan SKU wajib diisi.');
+    const trimmedName = formData.name.trim();
+    const trimmedSku = formData.sku.trim();
+    const errors = {};
+
+    if (!trimmedName) {
+      errors.name = 'Nama produk ATK wajib diisi.';
+    }
+
+    if (!trimmedSku) {
+      errors.sku = 'Kode SKU wajib diisi.';
+    }
+
+    const priceNum = Number(formData.price);
+    if (!formData.price || isNaN(priceNum) || priceNum <= 0) {
+      errors.price = 'Harga eceran harus berupa angka lebih dari 0.';
+    }
+
+    const weightNum = Number(formData.weight);
+    if (!formData.weight || isNaN(weightNum) || weightNum <= 0) {
+      errors.weight = 'Bobot paket wajib diisi (minimal 1 gram).';
+    }
+
+    const stockNum = Number(formData.stock);
+    if (formData.stock === '' || isNaN(stockNum) || stockNum < 0) {
+      errors.stock = 'Jumlah stok awal wajib diisi (minimal 0 unit).';
+    }
+
+    const wholesaleMin = Number(formData.wholesaleMinQty) || 0;
+    const wholesalePriceNum = Number(formData.wholesalePrice) || 0;
+
+    if (wholesaleMin > 0) {
+      if (!formData.wholesalePrice || wholesalePriceNum <= 0) {
+        errors.wholesalePrice = 'Harga grosir wajib diisi jika min. beli grosir diisi.';
+      } else if (priceNum > 0 && wholesalePriceNum >= priceNum) {
+        errors.wholesalePrice = 'Harga grosir harus lebih murah dari harga eceran.';
+      }
+    }
+
+    // Validasi Duplikasi SKU di Klien
+    if (trimmedSku && !errors.sku) {
+      const isSkuDuplicate = products.some(
+        (p) => p.sku && p.sku.toLowerCase() === trimmedSku.toLowerCase() && p.id !== editingProduct?.id
+      );
+      if (isSkuDuplicate) {
+        errors.sku = `Kode SKU "${trimmedSku}" sudah terdaftar pada produk lain. Gunakan kode unik.`;
+      }
+    }
+
+    // Validasi Duplikasi Nama Produk di Klien
+    if (trimmedName && !errors.name) {
+      const isNameDuplicate = products.some(
+        (p) => p.name && p.name.toLowerCase() === trimmedName.toLowerCase() && p.id !== editingProduct?.id
+      );
+      if (isNameDuplicate) {
+        errors.name = `Produk dengan nama "${trimmedName}" sudah ada di etalase toko.`;
+      }
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setFormErrors(errors);
+      toast.error('Mohon lengkapi dan periksa input yang ditandai merah.', 'Form Belum Lengkap');
       return;
     }
 
+    setFormErrors({});
+    setIsSubmitting(true);
+
     const payload = {
-      name: formData.name.trim(),
+      name: trimmedName,
       category: formData.category,
-      sku: formData.sku.trim(),
-      price: Number(formData.price) || 0,
-      wholesaleMinQty: Number(formData.wholesaleMinQty) || 0,
-      wholesalePrice: Number(formData.wholesalePrice) || 0,
-      weight: Number(formData.weight) || 100,
-      stock: Number(formData.stock) || 0,
+      sku: trimmedSku,
+      price: priceNum,
+      wholesaleMinQty: wholesaleMin,
+      wholesalePrice: wholesalePriceNum,
+      weight: weightNum,
+      stock: stockNum,
       minStockAlert: Number(formData.minStockAlert) || 10,
       description: formData.description,
       image: formData.image,
@@ -187,54 +322,63 @@ export default function ProductsPage() {
     if (editingProduct) {
       try {
         await productService.updateProduct(editingProduct.id, payload);
+        const updatedList = products.map((p) =>
+          p.id === editingProduct.id ? { ...p, ...payload } : p
+        );
+        setProducts(updatedList);
+        toast.success(`Data produk "${trimmedName}" berhasil diperbarui.`, 'Berhasil Disimpan');
+        setFormModalOpen(false);
+        window.dispatchEvent(new Event('tm:products-updated'));
       } catch (err) {
-        console.warn('Gagal update produk ke API, menggunakan fallback lokal:', err.message);
+        console.error('Gagal update produk ke API:', err);
+        const msg = err.response?.data?.message || err.message || 'Gagal memperbarui data produk di server.';
+        toast.error(msg, 'Gagal Menyimpan');
+      } finally {
+        setIsSubmitting(false);
       }
-
-      const updatedList = products.map((p) =>
-        p.id === editingProduct.id ? { ...p, ...payload } : p
-      );
-      setProducts(updatedList);
-      setStoredProducts(updatedList);
-      toast.success(`Data produk "${formData.name}" berhasil diperbarui.`);
     } else {
-      let createdProduct = null;
       try {
-        createdProduct = await productService.createProduct(payload);
+        const createdProduct = await productService.createProduct(payload);
+        const newProduct = createdProduct || {
+          id: `PRD-${String(products.length + 1).padStart(3, '0')}`,
+          ...payload,
+          salesHistory: { weekMinus2: 0, weekMinus1: 0, weekCurrent: 0 },
+          status: 'active',
+        };
+        const updatedList = [newProduct, ...products];
+        setProducts(updatedList);
+        toast.success(`Produk "${trimmedName}" berhasil ditambahkan ke etalase.`, 'Produk Ditambahkan');
+        setFormModalOpen(false);
+        window.dispatchEvent(new Event('tm:products-updated'));
       } catch (err) {
-        console.warn('Gagal create produk ke API, menggunakan fallback lokal:', err.message);
+        console.error('Gagal create produk ke API:', err);
+        const msg = err.response?.data?.message || err.message || 'Gagal menambahkan produk baru ke server.';
+        toast.error(msg, 'Gagal Menyimpan');
+      } finally {
+        setIsSubmitting(false);
       }
-
-      const newProduct = createdProduct || {
-        id: `PRD-${String(products.length + 1).padStart(3, '0')}`,
-        ...payload,
-        salesHistory: { weekMinus2: 0, weekMinus1: 0, weekCurrent: 0 },
-        status: 'active',
-      };
-      const updatedList = [newProduct, ...products];
-      setProducts(updatedList);
-      setStoredProducts(updatedList);
-      toast.success(`Produk "${formData.name}" berhasil ditambahkan ke etalase.`);
     }
-
-    setFormModalOpen(false);
   };
 
   // Handle Hapus Produk (PPL-07)
   const handleConfirmDelete = async () => {
     if (productToDelete) {
+      setIsDeleting(true);
       try {
         await productService.deleteProduct(productToDelete.id);
+        const updatedList = products.filter((p) => p.id !== productToDelete.id);
+        setProducts(updatedList);
+        toast.success(`Produk "${productToDelete.name}" telah dihapus dari etalase.`, 'Produk Dihapus');
+        setDeleteConfirmOpen(false);
+        setProductToDelete(null);
+        window.dispatchEvent(new Event('tm:products-updated'));
       } catch (err) {
-        console.warn('Gagal hapus produk di API, menggunakan fallback lokal:', err.message);
+        console.error('Gagal hapus produk di API:', err);
+        const msg = err.response?.data?.message || err.message || 'Gagal menghapus produk dari server.';
+        toast.error(msg, 'Gagal Menghapus');
+      } finally {
+        setIsDeleting(false);
       }
-
-      const updatedList = products.filter((p) => p.id !== productToDelete.id);
-      setProducts(updatedList);
-      setStoredProducts(updatedList);
-      toast.success(`Produk "${productToDelete.name}" telah dihapus.`);
-      setDeleteConfirmOpen(false);
-      setProductToDelete(null);
     }
   };
 
@@ -243,12 +387,12 @@ export default function ProductsPage() {
     {
       header: 'Produk & SKU',
       render: (row) => (
-        <div className="flex items-center gap-3 max-w-xs sm:max-w-sm">
+        <div className="flex items-center gap-3 max-w-full md:max-w-sm">
           {/* Thumbnail Foto Produk */}
           <div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
             {row.image ? (
               <img
-                src={row.image}
+                src={getImageUrl(row.image)}
                 alt={row.name}
                 className="w-full h-full object-cover"
               />
@@ -258,7 +402,7 @@ export default function ProductsPage() {
           </div>
 
           <div className="min-w-0">
-            <span className="font-semibold text-slate-900 block text-xs leading-snug truncate">
+            <span className="font-semibold text-slate-900 block text-xs leading-snug line-clamp-2 md:truncate">
               {row.name}
             </span>
             <div className="flex items-center gap-1.5 mt-0.5 text-[11px] font-mono text-slate-400">
@@ -368,9 +512,21 @@ export default function ProductsPage() {
               placeholder="Cari nama atau SKU..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-slate-50 text-xs text-slate-800 placeholder:text-slate-400 pl-8 pr-3 py-2 rounded-lg border border-slate-200 focus:bg-white focus:border-primary outline-none transition-colors"
+              className={`w-full bg-slate-50 text-xs text-slate-800 placeholder:text-slate-400 pl-8 rounded-lg border border-slate-200 focus:bg-white focus:border-primary outline-none transition-colors py-2 ${
+                searchQuery ? 'pr-8' : 'pr-3'
+              }`}
             />
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-700 rounded-full cursor-pointer transition-colors"
+                title="Hapus kata kunci pencarian"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
           <select
@@ -414,10 +570,20 @@ export default function ProductsPage() {
         size="lg"
         footer={
           <>
-            <Button variant="ghost" size="sm" onClick={() => setFormModalOpen(false)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setFormModalOpen(false)}
+              disabled={isSubmitting}
+            >
               Batal
             </Button>
-            <Button variant="primary" size="sm" onClick={handleSaveProduct}>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={handleSaveProduct}
+              isLoading={isSubmitting}
+            >
               {editingProduct ? 'Simpan Perubahan' : 'Simpan Produk'}
             </Button>
           </>
@@ -431,7 +597,8 @@ export default function ProductsPage() {
                 required
                 placeholder="Contoh: Buku Tulis Sinar Dunia 38 Lembar - Pack isi 10"
                 value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                onChange={(e) => handleFieldChange('name', e.target.value)}
+                error={formErrors.name}
               />
             </div>
 
@@ -471,7 +638,7 @@ export default function ProductsPage() {
                 <div className="relative rounded-xl border border-slate-200 bg-white p-2.5 flex items-center gap-3">
                   <div className="w-16 h-16 rounded-lg bg-slate-50 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
                     <img
-                      src={formData.image}
+                      src={getImageUrl(formData.image)}
                       alt="Preview Produk"
                       className="w-full h-full object-cover"
                     />
@@ -544,14 +711,14 @@ export default function ProductsPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
-                Kategori <span className="text-slate-400">*</span>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">
+                Kategori <span className="text-rose-500 font-bold">*</span>
               </label>
               <select
                 required
                 value={formData.category}
-                onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                className="w-full bg-white text-xs text-slate-800 px-3 py-2 rounded-lg border border-slate-200 focus:border-primary outline-none cursor-pointer"
+                onChange={(e) => handleFieldChange('category', e.target.value)}
+                className="w-full bg-white text-xs text-slate-800 px-3 py-2 rounded-lg border border-slate-300 hover:border-slate-400 focus:border-[#356BF3] focus:ring-2 focus:ring-[#356BF3]/15 outline-none cursor-pointer transition-colors"
               >
                 {categories.filter((c) => c !== 'Semua Kategori').map((cat) => (
                   <option key={cat} value={cat}>
@@ -562,12 +729,26 @@ export default function ProductsPage() {
             </div>
 
             <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700">
+                  Kode SKU <span className="text-rose-500 font-bold">*</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={handleGenerateSku}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#356BF3] hover:text-[#2563EB] bg-blue-50 hover:bg-blue-100 px-2 py-0.5 rounded-md transition-colors cursor-pointer border border-blue-200/60 active:scale-95"
+                  title="Generate kode unik otomatis berdasarkan kategori dan nama produk"
+                >
+                  <Sparkles className="w-3 h-3 text-[#356BF3]" />
+                  <span>Generate Otomatis</span>
+                </button>
+              </div>
               <Input
-                label="Kode SKU"
-                required
                 placeholder="BK-SIDU-38"
                 value={formData.sku}
-                onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
+                onChange={(e) => handleFieldChange('sku', e.target.value.toUpperCase())}
+                error={formErrors.sku}
+                helperText="Bisa diisi manual sesuai barcode fisik atau klik 'Generate Otomatis'"
               />
             </div>
 
@@ -579,7 +760,8 @@ export default function ProductsPage() {
                 prefix="Rp"
                 placeholder="36000"
                 value={formData.price}
-                onChange={(e) => setFormData({ ...formData, price: e.target.value })}
+                onChange={(e) => handleFieldChange('price', e.target.value)}
+                error={formErrors.price}
               />
             </div>
 
@@ -591,7 +773,8 @@ export default function ProductsPage() {
                 suffix="gram"
                 placeholder="1200"
                 value={formData.weight}
-                onChange={(e) => setFormData({ ...formData, weight: e.target.value })}
+                onChange={(e) => handleFieldChange('weight', e.target.value)}
+                error={formErrors.weight}
               />
             </div>
 
@@ -599,13 +782,12 @@ export default function ProductsPage() {
               <Input
                 label="Min. Beli Grosir"
                 type="number"
-                required
                 suffix="unit"
                 placeholder="5"
                 value={formData.wholesaleMinQty}
-                onChange={(e) =>
-                  setFormData({ ...formData, wholesaleMinQty: e.target.value })
-                }
+                onChange={(e) => handleFieldChange('wholesaleMinQty', e.target.value)}
+                error={formErrors.wholesaleMinQty}
+                helperText="Kosongkan jika produk hanya dijual eceran"
               />
             </div>
 
@@ -613,13 +795,12 @@ export default function ProductsPage() {
               <Input
                 label="Harga Grosir per Unit"
                 type="number"
-                required
                 prefix="Rp"
                 placeholder="32500"
                 value={formData.wholesalePrice}
-                onChange={(e) =>
-                  setFormData({ ...formData, wholesalePrice: e.target.value })
-                }
+                onChange={(e) => handleFieldChange('wholesalePrice', e.target.value)}
+                error={formErrors.wholesalePrice}
+                helperText="Wajib lebih murah dari harga eceran"
               />
             </div>
 
@@ -630,7 +811,8 @@ export default function ProductsPage() {
                 required
                 placeholder="20"
                 value={formData.stock}
-                onChange={(e) => setFormData({ ...formData, stock: e.target.value })}
+                onChange={(e) => handleFieldChange('stock', e.target.value)}
+                error={formErrors.stock}
               />
             </div>
 
@@ -641,22 +823,22 @@ export default function ProductsPage() {
                 required
                 placeholder="10"
                 value={formData.minStockAlert}
-                onChange={(e) =>
-                  setFormData({ ...formData, minStockAlert: e.target.value })
-                }
+                onChange={(e) => handleFieldChange('minStockAlert', e.target.value)}
+                error={formErrors.minStockAlert}
+                helperText="Peringatan saat stok tersisa sedikit"
               />
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-600 mb-1.5">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">
                 Deskripsi Singkat
               </label>
               <textarea
                 rows={2}
                 value={formData.description}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                onChange={(e) => handleFieldChange('description', e.target.value)}
                 placeholder="Spesifikasi bahan, isi pak, dll."
-                className="w-full bg-white text-xs text-slate-800 p-2.5 rounded-lg border border-slate-200 focus:border-primary outline-none"
+                className="w-full bg-white text-xs text-slate-800 p-2.5 rounded-lg border border-slate-300 hover:border-slate-400 focus:border-[#356BF3] focus:ring-2 focus:ring-[#356BF3]/15 outline-none transition-colors"
               />
             </div>
           </div>
@@ -668,11 +850,12 @@ export default function ProductsPage() {
         isOpen={deleteConfirmOpen}
         onClose={() => setDeleteConfirmOpen(false)}
         onConfirm={handleConfirmDelete}
+        isLoading={isDeleting}
         title="Hapus Produk"
-        message={`Hapus produk "${productToDelete?.name}" dari katalog etalase?`}
+        message={`Hapus produk "${productToDelete?.name}" dari katalog etalase? Tindakan ini tidak dapat dibatalkan.`}
         confirmText="Ya, Hapus"
-        confirmVariant="primary"
-        type="neutral"
+        confirmVariant="danger"
+        type="danger"
       />
     </div>
   );
