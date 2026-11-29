@@ -73,6 +73,7 @@ export default function ProductsPage() {
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [productToDelete, setProductToDelete] = useState(null);
   const [imageInputMode, setImageInputMode] = useState('file'); // 'file' | 'url'
+  const [imagePreviewError, setImagePreviewError] = useState(false);
   const [formErrors, setFormErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -95,6 +96,9 @@ export default function ProductsPage() {
 
   const handleFieldChange = (field, value) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
+    if (field === 'image') {
+      setImagePreviewError(false);
+    }
     if (formErrors[field]) {
       setFormErrors((prev) => {
         const next = { ...prev };
@@ -120,6 +124,7 @@ export default function ProductsPage() {
     setEditingProduct(null);
     setFormData(initialForm);
     setFormErrors({});
+    setImagePreviewError(false);
     setImageInputMode('file');
     setFormModalOpen(true);
   };
@@ -127,6 +132,7 @@ export default function ProductsPage() {
   const handleOpenEdit = (product) => {
     setEditingProduct(product);
     setFormErrors({});
+    setImagePreviewError(false);
     setFormData({
       name: product.name,
       category: product.category,
@@ -148,10 +154,14 @@ export default function ProductsPage() {
   const handleGenerateSku = () => {
     const categoryPrefixMap = {
       'Buku & Kertas': 'BK',
+      'Alat Tulis (Pulpen & Pensil)': 'AT',
       'Alat Tulis': 'AT',
+      'Berkas & Map Organizer': 'BM',
+      'Organisasi & Arsip': 'BM',
+      'Perekat & Lakban': 'PL',
+      'Peralatan Sekolah & Meja': 'PS',
+      'Kebutuhan Sekolah': 'PS',
       'Peralatan Kantor': 'PK',
-      'Organisasi & Arsip': 'AR',
-      'Kebutuhan Sekolah': 'KS',
       'Aksesoris & Lainnya': 'AK',
     };
 
@@ -508,6 +518,8 @@ export default function ProductsPage() {
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto flex-1">
           <div className="relative w-full sm:w-72">
             <input
+              id="product-search"
+              name="search"
               type="text"
               placeholder="Cari nama atau SKU..."
               value={searchQuery}
@@ -530,6 +542,8 @@ export default function ProductsPage() {
           </div>
 
           <select
+            id="product-category-filter"
+            name="categoryFilter"
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value)}
             className="bg-slate-50 text-xs text-slate-700 px-3 py-2 rounded-lg border border-slate-200 focus:bg-white focus:border-primary outline-none cursor-pointer w-full sm:w-auto"
@@ -634,7 +648,64 @@ export default function ProductsPage() {
                 </div>
               </div>
 
-              {formData.image ? (
+              {imageInputMode === 'url' ? (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <input
+                      key="product-image-url-input"
+                      id="product-image-url"
+                      name="imageUrl"
+                      type="url"
+                      placeholder="Masukkan URL foto: https://images.unsplash.com/... atau tautan gambar"
+                      value={formData.image || ''}
+                      onChange={(e) => handleFieldChange('image', e.target.value)}
+                      className="flex-1 bg-white text-xs text-slate-800 p-2 rounded-lg border border-slate-200 focus:border-[#356BF3] outline-none font-mono"
+                    />
+                    {formData.image && (
+                      <button
+                        type="button"
+                        onClick={() => handleFieldChange('image', '')}
+                        className="text-[11px] font-semibold text-rose-600 hover:underline px-2 py-1 shrink-0 cursor-pointer"
+                      >
+                        Hapus
+                      </button>
+                    )}
+                  </div>
+                  <span className="text-[10px] text-slate-400 block">
+                    Tempelkan atau ketik tautan langsung ke file gambar (JPG/PNG/WEBP)
+                  </span>
+
+                  {formData.image.trim() && (
+                    <div className="relative rounded-xl border border-slate-200 bg-white p-2.5 flex items-center gap-3">
+                      <div className="w-14 h-14 rounded-lg bg-slate-50 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
+                        {!imagePreviewError && /^(https?:\/\/|data:|\/)/i.test(formData.image.trim()) ? (
+                          <img
+                            src={getImageUrl(formData.image.trim())}
+                            alt="Preview Produk"
+                            onLoad={() => setImagePreviewError(false)}
+                            onError={() => setImagePreviewError(true)}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <Package className="w-5 h-5 text-slate-300 stroke-[1.5]" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        {!imagePreviewError && /^(https?:\/\/|data:|\/)/i.test(formData.image.trim()) ? (
+                          <div className="flex items-center gap-1.5 text-emerald-700 text-xs font-semibold">
+                            <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                            <span>Foto siap ditampilkan di katalog</span>
+                          </div>
+                        ) : (
+                          <p className="text-[11px] font-medium text-amber-600">
+                            Menunggu tautan URL gambar yang lengkap dan dapat dimuat...
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : formData.image ? (
                 <div className="relative rounded-xl border border-slate-200 bg-white p-2.5 flex items-center gap-3">
                   <div className="w-16 h-16 rounded-lg bg-slate-50 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
                     <img
@@ -652,21 +723,17 @@ export default function ProductsPage() {
                       Foto akan tampil di frame kartu etalase pembeli.
                     </p>
                     <div className="flex items-center gap-2 pt-0.5">
-                      {imageInputMode === 'file' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => fileInputRef.current?.click()}
-                            className="text-[11px] font-semibold text-[#356BF3] hover:underline cursor-pointer"
-                          >
-                            Ganti File
-                          </button>
-                          <span className="text-slate-300">&bull;</span>
-                        </>
-                      )}
                       <button
                         type="button"
-                        onClick={() => setFormData({ ...formData, image: '' })}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="text-[11px] font-semibold text-[#356BF3] hover:underline cursor-pointer"
+                      >
+                        Ganti File
+                      </button>
+                      <span className="text-slate-300">&bull;</span>
+                      <button
+                        type="button"
+                        onClick={() => handleFieldChange('image', '')}
                         className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
                       >
                         Hapus Foto
@@ -674,12 +741,15 @@ export default function ProductsPage() {
                     </div>
                   </div>
                 </div>
-              ) : imageInputMode === 'file' ? (
+              ) : (
                 <div
                   onClick={() => fileInputRef.current?.click()}
                   className="border-2 border-dashed border-slate-200 hover:border-[#356BF3] rounded-xl p-4 text-center cursor-pointer transition-colors bg-white hover:bg-blue-50/20 group"
                 >
                   <input
+                    key="product-image-file-input"
+                    id="product-image-file"
+                    name="imageFile"
                     ref={fileInputRef}
                     type="file"
                     accept="image/png,image/jpeg,image/webp"
@@ -694,27 +764,19 @@ export default function ProductsPage() {
                     Format PNG, JPG, atau WEBP (Maksimal 2MB)
                   </span>
                 </div>
-              ) : (
-                <div className="space-y-1">
-                  <input
-                    type="url"
-                    placeholder="Masukkan URL foto: https://images.unsplash.com/... atau tautan gambar"
-                    value={formData.image}
-                    onChange={(e) => setFormData({ ...formData, image: e.target.value })}
-                    className="w-full bg-white text-xs text-slate-800 p-2 rounded-lg border border-slate-200 focus:border-[#356BF3] outline-none font-mono"
-                  />
-                  <span className="text-[10px] text-slate-400 block">
-                    Tempelkan tautan langsung ke file gambar (JPG/PNG/WEBP)
-                  </span>
-                </div>
               )}
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">
+              <label
+                htmlFor="product-category"
+                className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5"
+              >
                 Kategori <span className="text-rose-500 font-bold">*</span>
               </label>
               <select
+                id="product-category"
+                name="category"
                 required
                 value={formData.category}
                 onChange={(e) => handleFieldChange('category', e.target.value)}
@@ -830,10 +892,15 @@ export default function ProductsPage() {
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">
+              <label
+                htmlFor="product-description"
+                className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5"
+              >
                 Deskripsi Singkat
               </label>
               <textarea
+                id="product-description"
+                name="description"
                 rows={2}
                 value={formData.description}
                 onChange={(e) => handleFieldChange('description', e.target.value)}
