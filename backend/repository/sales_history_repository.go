@@ -49,7 +49,7 @@ func (r *salesHistoryRepository) GetRawProductSalesData(ctx context.Context) ([]
 	}
 	defer rows.Close()
 
-	var list []model.RestockRecommendation
+	list := []model.RestockRecommendation{}
 	for rows.Next() {
 		var item model.RestockRecommendation
 		err := rows.Scan(

@@ -366,7 +366,11 @@ export default function DashboardPage() {
               ) : (
                 <div className="flex-1 h-48 flex items-end justify-center gap-3 sm:gap-6 z-10 px-2 max-w-2xl mx-auto">
                   {salesChartData.map((item, idx) => {
-                    const heightPercent = maxAmount > 0 ? Math.max(12, Math.round((item.amount / maxAmount) * 100)) : 12;
+                    const heightPercent = maxAmount > 0
+                      ? item.amount > 0
+                        ? Math.max(12, Math.round((item.amount / maxAmount) * 100))
+                        : 4
+                      : 4;
                     return (
                       <div
                         key={idx}
@@ -524,14 +528,36 @@ export default function DashboardPage() {
                             {orderNo}
                           </span>
                           {/* Status Badge */}
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#EBF2FF] text-[#356BF3] border border-[#DCE8FD]">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#356BF3]" />
-                            {order.status === 'paid'
-                              ? 'Perlu Dikirim'
-                              : order.status === 'shipped'
-                              ? 'Dalam Pengiriman'
-                              : 'Selesai'}
-                          </span>
+                          {(() => {
+                            let badgeStyle = 'bg-slate-100 text-slate-700 border-slate-200';
+                            let dotStyle = 'bg-slate-400';
+                            let statusText = 'Menunggu Pembayaran';
+
+                            if (order.status === 'paid') {
+                              badgeStyle = 'bg-amber-50 text-amber-700 border-amber-200';
+                              dotStyle = 'bg-amber-500';
+                              statusText = 'Perlu Dikirim';
+                            } else if (order.status === 'shipped') {
+                              badgeStyle = 'bg-blue-50 text-blue-700 border-blue-200';
+                              dotStyle = 'bg-blue-500';
+                              statusText = 'Dalam Pengiriman';
+                            } else if (order.status === 'completed') {
+                              badgeStyle = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                              dotStyle = 'bg-emerald-500';
+                              statusText = 'Selesai';
+                            } else if (order.status === 'cancelled') {
+                              badgeStyle = 'bg-rose-50 text-rose-700 border-rose-200';
+                              dotStyle = 'bg-rose-500';
+                              statusText = 'Dibatalkan';
+                            }
+
+                            return (
+                              <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${badgeStyle}`}>
+                                <span className={`w-1.5 h-1.5 rounded-full ${dotStyle}`} />
+                                {statusText}
+                              </span>
+                            );
+                          })()}
                         </div>
                         <div className="text-xs text-slate-500 mt-1 truncate">
                           <span className="font-medium text-slate-700">{custName}</span>
@@ -576,7 +602,7 @@ export default function DashboardPage() {
             ) : (
               <div className="divide-y divide-slate-100">
                 {topProducts.map((product, idx) => {
-                  const Icon = product.icon;
+                  const Icon = product.icon || BookOpen;
                   return (
                     <div key={idx} className="py-2.5 flex items-center gap-3">
                       {/* Rank Circle */}
