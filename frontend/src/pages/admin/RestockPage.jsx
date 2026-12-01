@@ -99,14 +99,14 @@ export default function RestockPage() {
     const d0Num = Number(simD0);
     const stockNum = Number(simCurrentStock);
 
-    if (simD2 === '' || isNaN(d2Num) || d2Num < 0) errors.simD2 = true;
-    if (simD1 === '' || isNaN(d1Num) || d1Num < 0) errors.simD1 = true;
-    if (simD0 === '' || isNaN(d0Num) || d0Num < 0) errors.simD0 = true;
-    if (simCurrentStock === '' || isNaN(stockNum) || stockNum < 0) errors.simCurrentStock = true;
+    if (simD2 === '' || isNaN(d2Num) || d2Num < 0 || !Number.isInteger(d2Num)) errors.simD2 = true;
+    if (simD1 === '' || isNaN(d1Num) || d1Num < 0 || !Number.isInteger(d1Num)) errors.simD1 = true;
+    if (simD0 === '' || isNaN(d0Num) || d0Num < 0 || !Number.isInteger(d0Num)) errors.simD0 = true;
+    if (simCurrentStock === '' || isNaN(stockNum) || stockNum < 0 || !Number.isInteger(stockNum)) errors.simCurrentStock = true;
 
     if (Object.keys(errors).length > 0) {
       setSimErrors(errors);
-      toast.error('Nilai penjualan dan stok harus berupa angka minimal 0.', 'Input Belum Valid');
+      toast.error('Nilai penjualan dan stok harus berupa bilangan bulat minimal 0.', 'Input Belum Valid');
       return;
     }
 
@@ -118,6 +118,10 @@ export default function RestockPage() {
         weekMinus1: d1Num,
         weekCurrent: d0Num,
       });
+      if (stockNum !== Number(simProduct.stock)) {
+        await productService.updateStock(simProduct.id, stockNum);
+        window.dispatchEvent(new Event('tm:products-updated'));
+      }
       await fetchRestockData();
       toast.success(
         `Histori penjualan dan rekomendasi restock untuk "${simProduct.name}" berhasil diterapkan ke sistem!`,
@@ -182,9 +186,9 @@ export default function RestockPage() {
     if (!selectedRestockProduct) return;
 
     const qtyNum = Number(incomingStockQty);
-    if (!incomingStockQty || isNaN(qtyNum) || qtyNum <= 0) {
-      setRestockError('Jumlah stok masuk harus berupa angka lebih dari 0.');
-      toast.error('Jumlah stok masuk harus lebih dari 0 unit.', 'Input Belum Valid');
+    if (!incomingStockQty || isNaN(qtyNum) || qtyNum <= 0 || !Number.isInteger(qtyNum)) {
+      setRestockError('Jumlah stok masuk harus berupa bilangan bulat lebih dari 0.');
+      toast.error('Jumlah stok masuk harus bilangan bulat lebih dari 0 unit.', 'Input Belum Valid');
       return;
     }
 
@@ -406,6 +410,7 @@ export default function RestockPage() {
             variant="outline"
             size="sm"
             icon={Calculator}
+            disabled={restockList.length === 0}
             onClick={() => handleOpenSimulator(restockList[0])}
           >
             <span>Kalkulator Rumus SMA</span>
@@ -429,17 +434,17 @@ export default function RestockPage() {
         size="md"
         footer={
           <div className="flex items-center justify-end gap-2">
-            <Button variant="outline" size="sm" onClick={() => setCalcModalOpen(false)}>
+            <Button variant="outline" size="sm" onClick={() => setCalcModalOpen(false)} disabled={savingSim}>
               Batal
             </Button>
             <Button
               variant="primary"
               size="sm"
               icon={Save}
-              disabled={savingSim}
+              isLoading={savingSim}
               onClick={handleSaveSimulation}
             >
-              {savingSim ? 'Menyimpan...' : 'Terapkan ke Sistem'}
+              Terapkan ke Sistem
             </Button>
           </div>
         }
@@ -452,12 +457,15 @@ export default function RestockPage() {
           {/* Form Input Uji Angka */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
             <div>
-              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+              <label htmlFor="sim-d2" className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
                 Penjualan Dt-2 <span className="text-rose-500 font-bold">*</span>
               </label>
               <input
+                id="sim-d2"
+                name="weekMinus2"
                 type="number"
                 min="0"
+                step="1"
                 value={simD2}
                 onChange={(e) => {
                   setSimD2(e.target.value);
@@ -471,12 +479,15 @@ export default function RestockPage() {
               />
             </div>
             <div>
-              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+              <label htmlFor="sim-d1" className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
                 Penjualan Dt-1 <span className="text-rose-500 font-bold">*</span>
               </label>
               <input
+                id="sim-d1"
+                name="weekMinus1"
                 type="number"
                 min="0"
+                step="1"
                 value={simD1}
                 onChange={(e) => {
                   setSimD1(e.target.value);
@@ -490,12 +501,15 @@ export default function RestockPage() {
               />
             </div>
             <div>
-              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+              <label htmlFor="sim-d0" className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
                 Penjualan Dt <span className="text-rose-500 font-bold">*</span>
               </label>
               <input
+                id="sim-d0"
+                name="weekCurrent"
                 type="number"
                 min="0"
+                step="1"
                 value={simD0}
                 onChange={(e) => {
                   setSimD0(e.target.value);
@@ -509,12 +523,15 @@ export default function RestockPage() {
               />
             </div>
             <div>
-              <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+              <label htmlFor="sim-stock" className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
                 Sisa Stok Toko <span className="text-rose-500 font-bold">*</span>
               </label>
               <input
+                id="sim-stock"
+                name="currentStock"
                 type="number"
                 min="0"
+                step="1"
                 value={simCurrentStock}
                 onChange={(e) => {
                   setSimCurrentStock(e.target.value);
@@ -607,7 +624,7 @@ export default function RestockPage() {
               variant="primary"
               size="sm"
               icon={PackagePlus}
-              loading={savingRestock}
+              isLoading={savingRestock}
               onClick={handleSaveRestock}
             >
               Simpan Stok Masuk
@@ -688,12 +705,15 @@ export default function RestockPage() {
 
             {/* Input Manual Jumlah Masuk */}
             <div>
-              <label className="text-slate-700 font-semibold block mb-1">
+              <label htmlFor="incoming-stock-qty" className="text-slate-700 font-semibold block mb-1">
                 Jumlah Barang Masuk (unit) <span className="text-rose-500 font-bold">*</span>
               </label>
               <input
+                id="incoming-stock-qty"
+                name="incomingStockQty"
                 type="number"
                 min="1"
+                step="1"
                 value={incomingStockQty}
                 onChange={(e) => {
                   setIncomingStockQty(e.target.value);
