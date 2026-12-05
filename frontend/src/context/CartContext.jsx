@@ -147,6 +147,15 @@ export function CartProvider({ children }) {
     setCartItems([]);
   };
 
+  // Bersihkan cache pesanan lokal ketika akun berganti atau logout
+  useEffect(() => {
+    const handleAuthChange = () => {
+      setOrders([]);
+    };
+    window.addEventListener('tm:auth-changed', handleAuthChange);
+    return () => window.removeEventListener('tm:auth-changed', handleAuthChange);
+  }, []);
+
   // Tambah Pesanan Baru (Setelah Pembayaran Berhasil)
   const addOrder = (newOrder) => {
     setOrders((prev) => [newOrder, ...prev]);

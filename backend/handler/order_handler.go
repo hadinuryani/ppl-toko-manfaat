@@ -21,8 +21,82 @@ func NewOrderHandler(orderService service.OrderService) *OrderHandler {
 	return &OrderHandler{orderService: orderService}
 }
 
+func getAuthenticatedContext(c *gin.Context) (int64, string, bool) {
+	uidVal, exists := c.Get("userID")
+	if !exists {
+		return 0, "", false
+	}
+	uid, ok := uidVal.(int64)
+	if !ok || uid <= 0 {
+		return 0, "", false
+	}
+	role := ""
+	if roleVal, rExists := c.Get("userRole"); rExists {
+		if rStr, rOk := roleVal.(string); rOk {
+			role = rStr
+		}
+	}
+	return uid, role, true
+}
+
+func (h *OrderHandler) authorizeOrderAccess(c *gin.Context, orderID string) (*model.Order, bool) {
+	uid, role, ok := getAuthenticatedContext(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"success": false,
+			"message": "Silakan login terlebih dahulu untuk mengakses pesanan.",
+		})
+		return nil, false
+	}
+
+	order, err := h.orderService.GetOrderByID(c.Request.Context(), orderID)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"success": false,
+			"message": "Gagal memuat rincian pesanan",
+			"error":   err.Error(),
+		})
+		return nil, false
+	}
+	if order == nil {
+		c.JSON(http.StatusNotFound, gin.H{
+			"success": false,
+			"message": "Pesanan tidak ditemukan",
+		})
+		return nil, false
+	}
+
+	if role != "admin" && (order.UserID == nil || *order.UserID != uid) {
+		c.JSON(http.StatusForbidden, gin.H{
+			"success": false,
+			"message": "Akses ditolak: pesanan ini bukan milik akun Anda.",
+		})
+		return nil, false
+	}
+
+	return order, true
+}
+
 // CreateOrder membuat pesanan baru dan menerbitkan token Snap Midtrans (POST /api/orders)
 func (h *OrderHandler) CreateOrder(c *gin.Context) {
+	uid, role, ok := getAuthenticatedContext(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"success": false,
+			"message": "Silakan login sebagai Pembeli (Customer) terlebih dahulu sebelum melakukan checkout.",
+		})
+		return
+	}
+
+	// Validasi Peran: Admin/Pemilik Toko tidak diperkenankan melakukan pembelian barang
+	if role == "admin" {
+		c.JSON(http.StatusForbidden, gin.H{
+			"success": false,
+			"message": "Akun Admin/Pemilik Toko tidak dapat melakukan pembelian barang. Silakan login sebagai Pembeli (Customer).",
+		})
+		return
+	}
+
 	var req model.CreateOrderRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
@@ -33,26 +107,7 @@ func (h *OrderHandler) CreateOrder(c *gin.Context) {
 		return
 	}
 
-	// Validasi Peran: Admin/Pemilik Toko tidak diperkenankan melakukan pembelian barang
-	if roleVal, exists := c.Get("userRole"); exists {
-		if role, ok := roleVal.(string); ok && role == "admin" {
-			c.JSON(http.StatusForbidden, gin.H{
-				"success": false,
-				"message": "Akun Admin/Pemilik Toko tidak dapat melakukan pembelian barang. Silakan login sebagai Pembeli (Customer).",
-			})
-			return
-		}
-	}
-
-	// Ambil User ID jika user sedang login via token JWT
-	var userIDPtr *int64
-	if val, exists := c.Get("userID"); exists {
-		if uid, ok := val.(int64); ok {
-			userIDPtr = &uid
-		}
-	}
-
-	res, err := h.orderService.CreateOrder(c.Request.Context(), userIDPtr, &req)
+	res, err := h.orderService.CreateOrder(c.Request.Context(), &uid, &req)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success": false,
@@ -77,6 +132,10 @@ func (h *OrderHandler) SimulatePayment(c *gin.Context) {
 			"message": "Parameter Order ID wajib disertakan",
 			"error":   err.Error(),
 		})
+		return
+	}
+
+	if _, allowed := h.authorizeOrderAccess(c, req.OrderID); !allowed {
 		return
 	}
 
@@ -139,24 +198,11 @@ func (h *OrderHandler) HandlePaymentNotification(c *gin.Context) {
 	})
 }
 
-// GetOrderDetail mengambil detail pesanan (GET /api/orders/:id)
+// GetOrderDetail mengambil detail pesanan milik pembeli yang login atau admin (GET /api/orders/:id)
 func (h *OrderHandler) GetOrderDetail(c *gin.Context) {
 	id := c.Param("id")
-	order, err := h.orderService.GetOrderByID(c.Request.Context(), id)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"success": false,
-			"message": "Gagal memuat rincian pesanan",
-			"error":   err.Error(),
-		})
-		return
-	}
-
-	if order == nil {
-		c.JSON(http.StatusNotFound, gin.H{
-			"success": false,
-			"message": "Pesanan tidak ditemukan",
-		})
+	order, allowed := h.authorizeOrderAccess(c, id)
+	if !allowed {
 		return
 	}
 
@@ -166,17 +212,19 @@ func (h *OrderHandler) GetOrderDetail(c *gin.Context) {
 	})
 }
 
-// GetCustomerOrders mengambil riwayat pesanan pembeli (GET /api/customer/orders) (PPL-05)
+// GetCustomerOrders mengambil riwayat pesanan khusus milik pembeli yang login (GET /api/customer/orders) (PPL-05)
 func (h *OrderHandler) GetCustomerOrders(c *gin.Context) {
-	var userIDPtr *int64
-	if val, exists := c.Get("userID"); exists {
-		if uid, ok := val.(int64); ok {
-			userIDPtr = &uid
-		}
+	uid, _, ok := getAuthenticatedContext(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"success": false,
+			"message": "Silakan login terlebih dahulu untuk melihat riwayat pesanan Anda.",
+		})
+		return
 	}
 
 	status := c.Query("status")
-	orders, err := h.orderService.GetCustomerOrders(c.Request.Context(), userIDPtr, status)
+	orders, err := h.orderService.GetCustomerOrders(c.Request.Context(), &uid, status)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"success": false,
@@ -184,6 +232,9 @@ func (h *OrderHandler) GetCustomerOrders(c *gin.Context) {
 			"error":   err.Error(),
 		})
 		return
+	}
+	if orders == nil {
+		orders = []model.Order{}
 	}
 
 	c.JSON(http.StatusOK, gin.H{
@@ -201,6 +252,10 @@ func (h *OrderHandler) ConfirmReceived(c *gin.Context) {
 			"success": false,
 			"message": "ID pesanan wajib disertakan",
 		})
+		return
+	}
+
+	if _, allowed := h.authorizeOrderAccess(c, id); !allowed {
 		return
 	}
 

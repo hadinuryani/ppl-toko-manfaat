@@ -353,12 +353,28 @@ func (s *orderService) ConfirmOrderReceived(ctx context.Context, orderID string)
 	return s.orderRepo.UpdateStatus(ctx, orderID, "completed")
 }
 
-// GetCustomerOrders mengambil daftar pesanan pembeli (PPL-05)
+// GetCustomerOrders mengambil daftar pesanan milik pembeli yang terautentikasi (PPL-05)
 func (s *orderService) GetCustomerOrders(ctx context.Context, userID *int64, status string) ([]model.Order, error) {
-	if userID != nil {
-		return s.orderRepo.FindByUserID(ctx, *userID)
+	if userID == nil || *userID <= 0 {
+		return []model.Order{}, nil
 	}
-	return s.orderRepo.FindAll(ctx, status)
+	orders, err := s.orderRepo.FindByUserID(ctx, *userID)
+	if err != nil {
+		return nil, err
+	}
+	if status == "" || status == "all" {
+		if orders == nil {
+			return []model.Order{}, nil
+		}
+		return orders, nil
+	}
+	filtered := []model.Order{}
+	for _, o := range orders {
+		if o.Status == status {
+			filtered = append(filtered, o)
+		}
+	}
+	return filtered, nil
 }
 
 // UpdateTrackingNumber memperbarui nomor resi kurir dan mengubah status menjadi 'shipped' (PPL-08)
