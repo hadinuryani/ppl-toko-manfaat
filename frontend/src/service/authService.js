@@ -74,6 +74,7 @@ export const authService = {
    */
   saveSession(authData) {
     try {
+      localStorage.removeItem('tm_customer_orders');
       if (authData.token) {
         localStorage.setItem(AUTH_KEYS.TOKEN, authData.token);
       }
@@ -89,6 +90,7 @@ export const authService = {
         }
       }
       window.dispatchEvent(new CustomEvent('tm:auth-changed', { detail: authData }));
+      window.dispatchEvent(new Event('tm:orders-updated'));
     } catch (e) {
       console.error('Gagal menyimpan sesi login:', e);
     }
@@ -103,10 +105,12 @@ export const authService = {
       localStorage.removeItem(AUTH_KEYS.USER);
       localStorage.removeItem(AUTH_KEYS.ROLE);
       localStorage.removeItem(AUTH_KEYS.ADMIN_TOKEN);
+      localStorage.removeItem('tm_customer_orders');
       try {
         sessionStorage.clear();
       } catch {}
       window.dispatchEvent(new CustomEvent('tm:auth-changed', { detail: null }));
+      window.dispatchEvent(new Event('tm:orders-updated'));
     } catch (e) {
       console.error('Gagal menghapus sesi login:', e);
     }
@@ -147,17 +151,17 @@ export const authService = {
   },
 
   /**
-   * Periksa apakah pengguna sedang login
+   * Periksa apakah pengguna sedang login dengan token sesi valid
    */
   isAuthenticated() {
-    return Boolean(this.getToken() || localStorage.getItem(AUTH_KEYS.USER));
+    return Boolean(this.getToken() && this.getCurrentUser());
   },
 
   /**
    * Periksa apakah pengguna memiliki hak akses Admin
    */
   isAdmin() {
-    return this.getRole() === 'admin';
+    return this.isAuthenticated() && this.getRole() === 'admin';
   },
 };
 

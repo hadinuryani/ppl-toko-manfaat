@@ -9,7 +9,7 @@
  */
 
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import {
   LogIn,
   ArrowLeft,
@@ -25,7 +25,14 @@ import logo from '../../assets/logo.png';
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const toast = useToast();
+
+  const rawRedirect = new URLSearchParams(location.search).get('redirect') || '';
+  const safeRedirect =
+    rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') && !rawRedirect.startsWith('/admin')
+      ? rawRedirect
+      : '';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -85,7 +92,7 @@ export default function LoginPage() {
         navigate('/admin/dashboard');
       } else {
         toast.success(`Selamat datang kembali, ${user?.name || 'Pelanggan'}!`, 'Login Berhasil');
-        navigate('/');
+        navigate(safeRedirect || '/');
       }
     } catch (err) {
       setIsLoading(false);
@@ -247,7 +254,10 @@ export default function LoginPage() {
           <div className="pt-2 border-t border-slate-100 text-center text-xs text-slate-500">
             <div>
               Belum memiliki akun?{' '}
-              <Link to="/register" className="font-bold text-[#356BF3] hover:underline">
+              <Link
+                to={safeRedirect ? `/register?redirect=${encodeURIComponent(safeRedirect)}` : '/register'}
+                className="font-bold text-[#356BF3] hover:underline"
+              >
                 Daftar Sekarang
               </Link>
             </div>

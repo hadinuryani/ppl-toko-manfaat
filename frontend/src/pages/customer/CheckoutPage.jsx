@@ -9,7 +9,7 @@
  */
 
 import { useState, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import {
   CreditCard,
   QrCode,
@@ -38,10 +38,12 @@ export default function CheckoutPage() {
   } = useCart();
 
   const loggedInUser = authService.getCurrentUser();
+  const [isAuthenticated, setIsAuthenticated] = useState(() => authService.isAuthenticated());
   const [isAdmin, setIsAdmin] = useState(() => authService.isAdmin());
 
   useEffect(() => {
     const handleAuthChange = () => {
+      setIsAuthenticated(authService.isAuthenticated());
       setIsAdmin(authService.isAdmin());
     };
     window.addEventListener('tm:auth-changed', handleAuthChange);
@@ -113,6 +115,7 @@ export default function CheckoutPage() {
 
   // Ambil daftar kota tujuan dari Backend API (PPL-03)
   useEffect(() => {
+    if (!isAuthenticated) return;
     let isMounted = true;
     shippingService
       .getCities()
@@ -132,10 +135,11 @@ export default function CheckoutPage() {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [isAuthenticated]);
 
   // Hitung Tarif Ongkir Realtime dari Backend API Kurir (PPL-03) dengan derived loading state
   useEffect(() => {
+    if (!isAuthenticated) return;
     let isMounted = true;
 
     shippingService
@@ -168,7 +172,7 @@ export default function CheckoutPage() {
     return () => {
       isMounted = false;
     };
-  }, [customer.city, totalWeight, shippingKey]);
+  }, [customer.city, totalWeight, shippingKey, isAuthenticated]);
 
   // Layanan Kurir Default (Simulasi/Fallback)
   const defaultCourierOptions = [
@@ -309,6 +313,13 @@ export default function CheckoutPage() {
   };
 
   const handleSimulatePaymentSuccess = async () => {
+    if (!authService.isAuthenticated()) {
+      toast.error('Silakan masuk dengan akun Pembeli terlebih dahulu sebelum melakukan checkout.');
+      setSnapModalOpen(false);
+      navigate('/login?redirect=/checkout');
+      return;
+    }
+
     if (isAdmin) {
       toast.error('Akun Admin/Pemilik Toko tidak dapat melakukan pembelian barang.');
       return;
@@ -434,6 +445,22 @@ export default function CheckoutPage() {
         return;
       }
     } catch (err) {
+      if (err?.status === 401) {
+        authService.logout();
+        setIsProcessing(false);
+        setSnapModalOpen(false);
+        toast.error(
+          'Sesi login dibutuhkan untuk menyelesaikan checkout. Silakan masuk terlebih dahulu.',
+          'Login Diperlukan'
+        );
+        navigate('/login?redirect=/checkout');
+        return;
+      }
+      if (err?.status && err.status >= 400) {
+        setIsProcessing(false);
+        toast.error(err.message || 'Gagal memproses pesanan. Silakan periksa kembali data Anda.', 'Checkout Gagal');
+        return;
+      }
       console.warn('API Create Order gagal, menggunakan fallback pesanan lokal:', err.message);
     }
 
@@ -475,6 +502,35 @@ export default function CheckoutPage() {
     toast.success('Pembayaran simulasi berhasil diverifikasi.', 'Transaksi Sukses');
     navigate('/orders');
   };
+
+  // Wajib login sebelum mengakses halaman Checkout
+  if (!isAuthenticated) {
+    return <Navigate to="/login?redirect=/checkout" replace />;
+  }
+
+  if (isAdmin) {
+    return (
+      <div className="py-16 text-center space-y-4 max-w-sm mx-auto">
+        <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto border border-amber-200 shadow-2xs">
+          <Package className="w-8 h-8 stroke-[1.5]" />
+        </div>
+        <div className="space-y-1">
+          <h2 className="text-base font-bold text-slate-900">Akses Checkout Dibatasi</h2>
+          <p className="text-xs text-slate-500">
+            Akun Admin/Pemilik Toko tidak dapat melakukan pembelian barang. Silakan masuk sebagai akun Pembeli.
+          </p>
+        </div>
+        <div className="pt-1">
+          <Link
+            to="/admin/dashboard"
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all shadow-xs"
+          >
+            Kembali ke Dashboard Admin
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   if (cartItems.length === 0) {
     return (

@@ -17,6 +17,7 @@ import {
   ArrowLeft,
   Package,
   AlertCircle,
+  LogIn,
 } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
 import { cartService, authService } from '../../service';
@@ -267,6 +268,19 @@ export default function CartPage() {
                   className="w-full flex items-center justify-center gap-2 py-2 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer"
                 >
                   <span>Buka Dashboard Admin</span>
+                </Link>
+              </div>
+            ) : !authService.isAuthenticated() ? (
+              <div className="space-y-2">
+                <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-900 text-[11px] leading-relaxed">
+                  Silakan masuk dengan akun <strong>Pembeli</strong> terlebih dahulu sebelum melanjutkan checkout.
+                </div>
+                <Link
+                  to="/login?redirect=/checkout"
+                  className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[#356BF3] hover:bg-[#2563EB] text-white text-xs font-bold transition-colors cursor-pointer shadow-xs"
+                >
+                  <LogIn className="w-4 h-4" />
+                  <span>Masuk untuk Checkout</span>
                 </Link>
               </div>
             ) : (

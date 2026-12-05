@@ -30,14 +30,23 @@ export default function OrdersPage() {
   const [activeTab, setActiveTab] = useState('all');
   const [copiedResi, setCopiedResi] = useState(null);
   const [apiOrders, setApiOrders] = useState(null);
+  const [isAuthenticated, setIsAuthenticated] = useState(() => authService.isAuthenticated());
   const [confirmReceiveOrder, setConfirmReceiveOrder] = useState(null);
   const [isConfirmingReceive, setIsConfirmingReceive] = useState(false);
 
-  // Ambil riwayat pesanan riil dari Backend API (PPL-05) & Sinkronisasi Realtime
+  // Ambil riwayat pesanan riil dari Backend API (PPL-05) hanya ketika pengguna sudah login
   useEffect(() => {
     let isMounted = true;
 
     const loadCustomerOrders = () => {
+      const authed = authService.isAuthenticated();
+      if (isMounted) setIsAuthenticated(authed);
+
+      if (!authed) {
+        if (isMounted) setApiOrders([]);
+        return;
+      }
+
       orderService
         .getCustomerOrders({ status: activeTab })
         .then((data) => {
@@ -82,24 +91,32 @@ export default function OrdersPage() {
             setApiOrders(formatted);
           }
         })
-        .catch(() => {
-          if (isMounted) setApiOrders(null);
+        .catch((err) => {
+          if (isMounted) {
+            if (err?.status === 401) {
+              setApiOrders([]);
+            } else {
+              setApiOrders(null);
+            }
+          }
         });
     };
 
     loadCustomerOrders();
 
+    window.addEventListener('tm:auth-changed', loadCustomerOrders);
     window.addEventListener('tm:orders-updated', loadCustomerOrders);
     window.addEventListener('storage', loadCustomerOrders);
 
     return () => {
       isMounted = false;
+      window.removeEventListener('tm:auth-changed', loadCustomerOrders);
       window.removeEventListener('tm:orders-updated', loadCustomerOrders);
       window.removeEventListener('storage', loadCustomerOrders);
     };
   }, [activeTab]);
 
-  const displayOrders = apiOrders !== null ? apiOrders : orders;
+  const displayOrders = !isAuthenticated ? [] : apiOrders !== null ? apiOrders : orders;
 
   const filteredOrders = displayOrders.filter((order) => {
     if (activeTab === 'all') return true;
@@ -223,7 +240,7 @@ export default function OrdersPage() {
       </div>
 
       {/* Daftar Pesanan */}
-      {!authService.getCurrentUser() && displayOrders.length === 0 ? (
+      {!isAuthenticated ? (
         <div className="p-12 bg-white rounded-xl border border-slate-200 text-center space-y-3">
           <div className="w-12 h-12 rounded-xl bg-blue-50 text-[#356BF3] flex items-center justify-center mx-auto">
             <User className="w-6 h-6 stroke-[1.5]" />
@@ -236,7 +253,7 @@ export default function OrdersPage() {
           </div>
           <div>
             <Link
-              to="/login"
+              to="/login?redirect=/orders"
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#356BF3] hover:bg-[#2563EB] text-white text-xs font-semibold transition-colors shadow-xs"
             >
               <LogIn className="w-3.5 h-3.5" />

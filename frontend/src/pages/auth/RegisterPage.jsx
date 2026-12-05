@@ -8,7 +8,7 @@
  */
 
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { UserPlus, ArrowLeft, Mail, Lock, Phone, User, Loader2 } from 'lucide-react';
 import { Button, useToast } from '../../components/common';
 import { authService } from '../../service';
@@ -16,7 +16,14 @@ import logo from '../../assets/logo.png';
 
 export default function RegisterPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const toast = useToast();
+  const rawRedirect = new URLSearchParams(location.search).get('redirect') || '';
+  const safeRedirect =
+    rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') && !rawRedirect.startsWith('/admin')
+      ? rawRedirect
+      : '';
+  const loginTarget = safeRedirect ? `/login?redirect=${encodeURIComponent(safeRedirect)}` : '/login';
   const [isLoading, setIsLoading] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
@@ -87,7 +94,7 @@ export default function RegisterPage() {
         'Pendaftaran akun berhasil! Silakan masuk dengan akun baru Anda.',
         'Registrasi Sukses'
       );
-      navigate('/login');
+      navigate(loginTarget);
     } catch (err) {
       setIsLoading(false);
 
@@ -249,7 +256,7 @@ export default function RegisterPage() {
 
           <div className="pt-2 border-t border-slate-100 text-center text-xs text-slate-500">
             Sudah punya akun?{' '}
-            <Link to="/login" className="font-semibold text-[#356BF3] hover:underline">
+            <Link to={loginTarget} className="font-semibold text-[#356BF3] hover:underline">
               Masuk di sini
             </Link>
           </div>
