@@ -1,6 +1,6 @@
-import React from 'react';
 import { Plus, Package } from 'lucide-react';
 import Badge from './Badge';
+import { getImageUrl } from '../../utils/formatters';
 
 /**
  * Minimalist Product Card Component (Modern Tokopedia / Shopee Pattern)
@@ -43,9 +43,9 @@ export default function ProductCard({
     >
       {/* Product Image / Placeholder */}
       <div className="relative aspect-4/3 w-full bg-slate-50 border-b border-slate-100 flex items-center justify-center overflow-hidden">
-        {image ? (
+        {getImageUrl(image) ? (
           <img
-            src={image}
+            src={getImageUrl(image)}
             alt={name}
             className="h-full w-full object-cover object-center group-hover:scale-105 transition-transform duration-200"
           />

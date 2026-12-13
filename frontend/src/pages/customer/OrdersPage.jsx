@@ -6,7 +6,7 @@
  * =============================================================================
  */
 
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Clock,
@@ -18,6 +18,8 @@ import {
   CheckCircle2,
   User,
   LogIn,
+  CreditCard,
+  XCircle,
 } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
 import { useToast, ConfirmModal } from '../../components/common';
@@ -30,11 +32,15 @@ export default function OrdersPage() {
   const [activeTab, setActiveTab] = useState('all');
   const [copiedResi, setCopiedResi] = useState(null);
   const [apiOrders, setApiOrders] = useState(null);
+  const [hasLoadedApi, setHasLoadedApi] = useState(() => !authService.isAuthenticated());
   const [isAuthenticated, setIsAuthenticated] = useState(() => authService.isAuthenticated());
   const [confirmReceiveOrder, setConfirmReceiveOrder] = useState(null);
   const [isConfirmingReceive, setIsConfirmingReceive] = useState(false);
+  const [cancelOrderTarget, setCancelOrderTarget] = useState(null);
+  const [isCancellingOrder, setIsCancellingOrder] = useState(false);
+  const [payingOrderId, setPayingOrderId] = useState(null);
 
-  // Ambil riwayat pesanan riil dari Backend API (PPL-05) hanya ketika pengguna sudah login
+  // Ambil seluruh riwayat pesanan riil dari Backend API (PPL-05) hanya ketika pengguna sudah login
   useEffect(() => {
     let isMounted = true;
 
@@ -43,50 +49,52 @@ export default function OrdersPage() {
       if (isMounted) setIsAuthenticated(authed);
 
       if (!authed) {
-        if (isMounted) setApiOrders([]);
+        if (isMounted) {
+          setApiOrders([]);
+          setHasLoadedApi(true);
+        }
         return;
       }
 
       orderService
-        .getCustomerOrders({ status: activeTab })
+        .getCustomerOrders()
         .then((data) => {
           if (isMounted && Array.isArray(data)) {
-            // Format respons API agar selaras dengan skema card UI
             const formatted = data.map((o) => ({
               id: o.id,
-              orderNumber: o.order_number,
-              createdAt: o.created_at ? o.created_at.replace('T', ' ').substring(0, 16) : '',
+              orderNumber: o.orderNumber || o.order_number,
+              createdAt: (o.createdAt || o.created_at || '').replace('T', ' ').substring(0, 16),
               customer: {
-                name: o.customer_name,
-                phone: o.customer_phone,
-                address: o.customer_address,
-                city: o.destination_city,
-                province: o.destination_province,
-                postalCode: o.postal_code,
+                name: o.customer?.name || o.customer_name,
+                phone: o.customer?.phone || o.customer_phone,
+                address: o.customer?.address || o.customer_address,
+                city: o.customer?.city || o.destination_city,
+                province: o.customer?.province || o.destination_province,
+                postalCode: o.customer?.postalCode || o.postal_code,
               },
               courier: {
-                name: o.courier_name,
-                service: o.courier_service,
-                cost: o.shipping_cost,
+                name: o.courier?.name || o.courier_name,
+                service: o.courier?.service || o.courier_service,
+                cost: o.courier?.cost ?? o.shipping_cost,
               },
-              trackingNumber: o.tracking_number,
+              trackingNumber: o.trackingNumber || o.tracking_number,
               status: o.status,
-              paymentMethod: o.payment_method,
-              paidAt: o.paid_at,
-              shippedAt: o.shipped_at,
-              totalWeight: o.total_weight,
+              paymentMethod: o.paymentMethod || o.payment_method,
+              paidAt: o.paidAt || o.paid_at,
+              shippedAt: o.shippedAt || o.shipped_at,
+              totalWeight: o.totalWeight ?? o.total_weight,
               items: (o.items || []).map((it) => ({
-                id: it.product_id,
+                id: it.id || it.product_id,
                 name: it.name || it.product_name,
                 image: it.image,
                 qty: it.qty,
                 price: it.price,
-                isWholesale: it.is_wholesale,
+                isWholesale: it.isWholesale ?? it.is_wholesale,
                 subtotal: it.subtotal,
               })),
-              itemsSubtotal: o.items_subtotal,
-              shippingCost: o.shipping_cost,
-              totalAmount: o.total_amount,
+              itemsSubtotal: o.itemsSubtotal ?? o.items_subtotal,
+              shippingCost: o.shippingCost ?? o.shipping_cost,
+              totalAmount: o.totalAmount ?? o.total_amount,
             }));
             setApiOrders(formatted);
           }
@@ -99,6 +107,9 @@ export default function OrdersPage() {
               setApiOrders(null);
             }
           }
+        })
+        .finally(() => {
+          if (isMounted) setHasLoadedApi(true);
         });
     };
 
@@ -114,7 +125,7 @@ export default function OrdersPage() {
       window.removeEventListener('tm:orders-updated', loadCustomerOrders);
       window.removeEventListener('storage', loadCustomerOrders);
     };
-  }, [activeTab]);
+  }, []);
 
   const displayOrders = !isAuthenticated ? [] : apiOrders !== null ? apiOrders : orders;
 
@@ -134,8 +145,90 @@ export default function OrdersPage() {
     try {
       await orderService.confirmOrderReceived(orderId);
       window.dispatchEvent(new Event('tm:orders-updated'));
-    } catch (err) {
+    } catch {
       // Local state is already updated
+    }
+  };
+
+  const handleResumePayment = async (order) => {
+    setPayingOrderId(order.id);
+    try {
+      const res = await orderService.resumeOrderPayment(order.id);
+      const snapToken = res?.snap_token;
+      const isLiveSnapToken =
+        typeof snapToken === 'string' &&
+        snapToken.trim() !== '' &&
+        !snapToken.startsWith('midtrans-snap-');
+
+      if (isLiveSnapToken && typeof window.snap?.pay === 'function') {
+        window.snap.pay(snapToken, {
+          onSuccess: async () => {
+            try {
+              await orderService.simulatePayment(order.id);
+            } catch {
+              // ignore
+            }
+            updateOrderStatus(order.id, 'paid');
+            setApiOrders((prev) =>
+              Array.isArray(prev)
+                ? prev.map((o) => (o.id === order.id ? { ...o, status: 'paid' } : o))
+                : prev
+            );
+            toast.success(`Pembayaran pesanan #${order.orderNumber} berhasil!`, 'Pembayaran Lunas');
+            window.dispatchEvent(new Event('tm:orders-updated'));
+            setPayingOrderId(null);
+          },
+          onPending: () => {
+            toast.info(`Pesanan #${order.orderNumber} masih menunggu pembayaran.`);
+            setPayingOrderId(null);
+          },
+          onError: () => {
+            toast.error('Pembayaran gagal diproses oleh Midtrans Sandbox.');
+            setPayingOrderId(null);
+          },
+          onClose: () => {
+            toast.warning('Popup Midtrans ditutup sebelum pembayaran selesai.');
+            setPayingOrderId(null);
+          },
+        });
+        return;
+      }
+
+      await orderService.simulatePayment(order.id);
+      updateOrderStatus(order.id, 'paid');
+      setApiOrders((prev) =>
+        Array.isArray(prev)
+          ? prev.map((o) => (o.id === order.id ? { ...o, status: 'paid' } : o))
+          : prev
+      );
+      toast.success(`Pembayaran pesanan #${order.orderNumber} berhasil dikonfirmasi!`, 'Pembayaran Lunas');
+      window.dispatchEvent(new Event('tm:orders-updated'));
+    } catch (err) {
+      toast.error(err?.message || 'Gagal melanjutkan sesi pembayaran.');
+    } finally {
+      setPayingOrderId(null);
+    }
+  };
+
+  const handleExecuteCancelOrder = async () => {
+    if (!cancelOrderTarget) return;
+    setIsCancellingOrder(true);
+    try {
+      await orderService.cancelOrder(cancelOrderTarget.id);
+      updateOrderStatus(cancelOrderTarget.id, 'cancelled');
+      setApiOrders((prev) =>
+        Array.isArray(prev)
+          ? prev.map((o) => (o.id === cancelOrderTarget.id ? { ...o, status: 'cancelled' } : o))
+          : prev
+      );
+      toast.success(`Pesanan #${cancelOrderTarget.orderNumber} berhasil dibatalkan.`, 'Pesanan Dibatalkan');
+      window.dispatchEvent(new Event('tm:orders-updated'));
+      window.dispatchEvent(new Event('tm:products-updated'));
+      setCancelOrderTarget(null);
+    } catch (err) {
+      toast.error(err?.message || 'Gagal membatalkan pesanan.');
+    } finally {
+      setIsCancellingOrder(false);
     }
   };
 
@@ -179,6 +272,12 @@ export default function OrdersPage() {
             Menunggu Pembayaran
           </span>
         );
+      case 'cancelled':
+        return (
+          <span className="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-0.5 rounded-full">
+            Dibatalkan
+          </span>
+        );
       default:
         return (
           <span className="text-[11px] font-medium text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-full">
@@ -212,6 +311,7 @@ export default function OrdersPage() {
           { key: 'shipped', label: 'Dalam Pengiriman' },
           { key: 'completed', label: 'Selesai' },
           { key: 'pending', label: 'Menunggu Bayar' },
+          { key: 'cancelled', label: 'Dibatalkan' },
         ].map((tab) => {
           const count =
             tab.key === 'all'
@@ -260,6 +360,16 @@ export default function OrdersPage() {
               <span>Masuk Sekarang</span>
             </Link>
           </div>
+        </div>
+      ) : !hasLoadedApi ? (
+        <div className="space-y-3">
+          {[1, 2].map((n) => (
+            <div key={n} className="p-5 bg-white rounded-xl border border-slate-200 animate-pulse space-y-3">
+              <div className="h-4 bg-slate-100 rounded w-1/3" />
+              <div className="h-10 bg-slate-100 rounded w-full" />
+              <div className="h-4 bg-slate-100 rounded w-1/2" />
+            </div>
+          ))}
         </div>
       ) : filteredOrders.length === 0 ? (
         <div className="p-12 bg-white rounded-xl border border-slate-200 text-center space-y-2">
@@ -493,6 +603,29 @@ export default function OrdersPage() {
                       </span>
                     </div>
 
+                    {order.status === 'pending' && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setCancelOrderTarget(order)}
+                          disabled={payingOrderId === order.id}
+                          className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-slate-600 text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Batalkan</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleResumePayment(order)}
+                          disabled={payingOrderId === order.id}
+                          className="px-3.5 sm:px-3 py-2 sm:py-1.5 rounded-lg bg-[#356BF3] hover:bg-[#2563EB] active:scale-95 text-white text-xs font-bold transition-all shadow-xs cursor-pointer inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-0 touch-manipulation disabled:opacity-60"
+                        >
+                          <CreditCard className="w-3.5 h-3.5" />
+                          <span>{payingOrderId === order.id ? 'Membuka...' : 'Bayar Sekarang'}</span>
+                        </button>
+                      </div>
+                    )}
+
                     {order.status === 'shipped' && (
                       <button
                         type="button"
@@ -524,6 +657,19 @@ export default function OrdersPage() {
         cancelText="Belum / Batal"
         confirmVariant="primary"
         type="success"
+      />
+      {/* Modal Konfirmasi Pembatalan Pesanan Pending */}
+      <ConfirmModal
+        isOpen={Boolean(cancelOrderTarget)}
+        onClose={() => setCancelOrderTarget(null)}
+        onConfirm={handleExecuteCancelOrder}
+        isLoading={isCancellingOrder}
+        title="Batalkan Pesanan"
+        message={`Apakah Anda yakin ingin membatalkan pesanan #${cancelOrderTarget?.orderNumber}? Stok barang pada pesanan ini akan otomatis dikembalikan ke toko.`}
+        confirmText="Ya, Batalkan Pesanan"
+        cancelText="Kembali"
+        confirmVariant="danger"
+        type="warning"
       />
     </div>
   );

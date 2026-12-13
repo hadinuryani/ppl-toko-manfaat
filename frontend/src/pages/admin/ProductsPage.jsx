@@ -24,19 +24,24 @@ import {
   Table,
   Modal,
   ConfirmModal,
+  Pagination,
   useToast,
 } from '../../components/common';
 import { productService } from '../../service';
 import { formatRupiah, getImageUrl } from '../../utils/formatters';
+
+const ITEMS_PER_PAGE = 10;
 
 export default function ProductsPage() {
   const toast = useToast();
   const fileInputRef = useRef(null);
 
   const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [categories, setCategories] = useState(['Semua Kategori']);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('Semua Kategori');
+  const [currentPage, setCurrentPage] = useState(1);
 
   // Muat Kategori Riil dari Database
   useEffect(() => {
@@ -52,19 +57,32 @@ export default function ProductsPage() {
   }, []);
 
   // Sinkronisasi Master Produk dari API Backend Go MySQL (PPL-07)
-  const refreshProducts = async () => {
-    try {
-      const data = await productService.getProducts({ status: 'all' });
-      setProducts(Array.isArray(data) ? data : []);
-    } catch {
-      setProducts([]);
-    }
-  };
-
   useEffect(() => {
-    refreshProducts();
-    window.addEventListener('tm:products-updated', refreshProducts);
-    return () => window.removeEventListener('tm:products-updated', refreshProducts);
+    let isMounted = true;
+
+    const loadProducts = async () => {
+      try {
+        const data = await productService.getProducts({ status: 'all' });
+        if (isMounted) {
+          setProducts(Array.isArray(data) ? data : []);
+        }
+      } catch {
+        if (isMounted) {
+          setProducts([]);
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadProducts();
+    window.addEventListener('tm:products-updated', loadProducts);
+    return () => {
+      isMounted = false;
+      window.removeEventListener('tm:products-updated', loadProducts);
+    };
   }, []);
 
   // Modal States
@@ -74,6 +92,7 @@ export default function ProductsPage() {
   const [productToDelete, setProductToDelete] = useState(null);
   const [imageInputMode, setImageInputMode] = useState('file'); // 'file' | 'url'
   const [imagePreviewError, setImagePreviewError] = useState(false);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [formErrors, setFormErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -108,7 +127,7 @@ export default function ProductsPage() {
     }
   };
 
-  // Filter Data Produk
+  // Filter Data Produk & Paginasi
   const filteredProducts = products.filter((p) => {
     const matchSearch =
       p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -118,6 +137,13 @@ export default function ProductsPage() {
 
     return matchSearch && matchCategory;
   });
+
+  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / ITEMS_PER_PAGE));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const paginatedProducts = filteredProducts.slice(
+    (safeCurrentPage - 1) * ITEMS_PER_PAGE,
+    safeCurrentPage * ITEMS_PER_PAGE
+  );
 
   // Modal Open Handlers
   const handleOpenAdd = () => {
@@ -214,34 +240,27 @@ export default function ProductsPage() {
 
     if (file.size > 2 * 1024 * 1024) {
       toast.error('Ukuran file foto melebihi 2MB. Silakan pilih foto dengan ukuran lebih kecil.', 'File Terlalu Besar');
+      e.target.value = '';
       return;
     }
 
-    // Tampilkan preview instan lokal menggunakan ObjectURL
-    const localPreview = URL.createObjectURL(file);
-    setFormData((prev) => ({ ...prev, image: localPreview }));
-
+    setIsUploadingImage(true);
     try {
-      // Coba upload file ke backend static storage (PPL-07)
       const uploadedUrl = await productService.uploadImage(file);
       if (uploadedUrl) {
         setFormData((prev) => ({ ...prev, image: uploadedUrl }));
-        toast.success('Foto produk berhasil diunggah ke server!', 'Foto Terpilih');
-        return;
+        setImagePreviewError(false);
+        toast.success('Foto produk berhasil diunggah ke server!', 'Foto Terunggah');
+      } else {
+        toast.error('Server tidak mengembalikan URL foto yang valid.', 'Upload Gagal');
       }
     } catch (err) {
-      console.warn('Gagal upload ke server, menggunakan penyimpanan lokal:', err);
+      const msg = err?.message || 'Gagal mengunggah file gambar ke server. Coba gunakan mode Tautan URL.';
+      toast.error(msg, 'Upload Gagal');
+    } finally {
+      setIsUploadingImage(false);
+      e.target.value = '';
     }
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      setFormData((prev) => ({ ...prev, image: event.target.result }));
-      toast.success('Foto produk berhasil dipilih!', 'Foto Terpilih');
-    };
-    reader.onerror = () => {
-      toast.error('Gagal membaca file gambar.', 'Error');
-    };
-    reader.readAsDataURL(file);
   };
 
   // Submit Tambah / Edit (PPL-07)
@@ -523,7 +542,10 @@ export default function ProductsPage() {
               type="text"
               placeholder="Cari nama atau SKU..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
               className={`w-full bg-slate-50 text-xs text-slate-800 placeholder:text-slate-400 pl-8 rounded-lg border border-slate-200 focus:bg-white focus:border-primary outline-none transition-colors py-2 ${
                 searchQuery ? 'pr-8' : 'pr-3'
               }`}
@@ -545,7 +567,10 @@ export default function ProductsPage() {
             id="product-category-filter"
             name="categoryFilter"
             value={selectedCategory}
-            onChange={(e) => setSelectedCategory(e.target.value)}
+            onChange={(e) => {
+              setSelectedCategory(e.target.value);
+              setCurrentPage(1);
+            }}
             className="bg-slate-50 text-xs text-slate-700 px-3 py-2 rounded-lg border border-slate-200 focus:bg-white focus:border-primary outline-none cursor-pointer w-full sm:w-auto"
           >
             {categories.map((cat) => (
@@ -571,9 +596,20 @@ export default function ProductsPage() {
       {/* Data Table */}
       <Table
         columns={tableColumns}
-        data={filteredProducts}
+        data={paginatedProducts}
+        isLoading={loading}
         emptyMessage="Tidak ada produk yang cocok dengan pencarian."
       />
+
+      {!loading && filteredProducts.length > 0 && (
+        <Pagination
+          currentPage={safeCurrentPage}
+          totalPages={totalPages}
+          totalItems={filteredProducts.length}
+          itemsPerPage={ITEMS_PER_PAGE}
+          onPageChange={setCurrentPage}
+        />
+      )}
 
       {/* Modal Tambah / Edit Produk */}
       <Modal
@@ -596,7 +632,8 @@ export default function ProductsPage() {
               variant="primary"
               size="sm"
               onClick={handleSaveProduct}
-              isLoading={isSubmitting}
+              isLoading={isSubmitting || isUploadingImage}
+              disabled={isSubmitting || isUploadingImage}
             >
               {editingProduct ? 'Simpan Perubahan' : 'Simpan Produk'}
             </Button>
@@ -647,6 +684,18 @@ export default function ProductsPage() {
                   </button>
                 </div>
               </div>
+
+              {/* Input file selalu ter-mount agar tombol "Ganti File" dapat membuka dialog file */}
+              <input
+                key="product-image-file-input"
+                id="product-image-file"
+                name="imageFile"
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handleImageFileChange}
+                className="hidden"
+              />
 
               {imageInputMode === 'url' ? (
                 <div className="space-y-2">
@@ -725,16 +774,18 @@ export default function ProductsPage() {
                     <div className="flex items-center gap-2 pt-0.5">
                       <button
                         type="button"
+                        disabled={isUploadingImage}
                         onClick={() => fileInputRef.current?.click()}
-                        className="text-[11px] font-semibold text-[#356BF3] hover:underline cursor-pointer"
+                        className="text-[11px] font-semibold text-[#356BF3] hover:underline cursor-pointer disabled:opacity-50"
                       >
-                        Ganti File
+                        {isUploadingImage ? 'Mengunggah...' : 'Ganti File'}
                       </button>
                       <span className="text-slate-300">&bull;</span>
                       <button
                         type="button"
+                        disabled={isUploadingImage}
                         onClick={() => handleFieldChange('image', '')}
-                        className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                        className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer disabled:opacity-50"
                       >
                         Hapus Foto
                       </button>
@@ -743,22 +794,12 @@ export default function ProductsPage() {
                 </div>
               ) : (
                 <div
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => !isUploadingImage && fileInputRef.current?.click()}
                   className="border-2 border-dashed border-slate-200 hover:border-[#356BF3] rounded-xl p-4 text-center cursor-pointer transition-colors bg-white hover:bg-blue-50/20 group"
                 >
-                  <input
-                    key="product-image-file-input"
-                    id="product-image-file"
-                    name="imageFile"
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    onChange={handleImageFileChange}
-                    className="hidden"
-                  />
                   <UploadCloud className="w-7 h-7 text-slate-400 group-hover:text-[#356BF3] mx-auto mb-1 transition-colors" />
                   <span className="text-xs font-bold text-slate-700 group-hover:text-[#356BF3] block transition-colors">
-                    Pilih File Foto Produk dari Komputer
+                    {isUploadingImage ? 'Mengunggah foto ke server...' : 'Pilih File Foto Produk dari Komputer'}
                   </span>
                   <span className="text-[10px] text-slate-400 block mt-0.5">
                     Format PNG, JPG, atau WEBP (Maksimal 2MB)

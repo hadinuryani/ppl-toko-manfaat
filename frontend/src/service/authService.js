@@ -6,7 +6,7 @@
  * =============================================================================
  */
 
-import api, { ApiError } from './api';
+import api from './api';
 
 export const AUTH_KEYS = {
   TOKEN: 'tm_token',
@@ -108,7 +108,9 @@ export const authService = {
       localStorage.removeItem('tm_customer_orders');
       try {
         sessionStorage.clear();
-      } catch {}
+      } catch (storageErr) {
+        console.warn('Gagal membersihkan sessionStorage:', storageErr);
+      }
       window.dispatchEvent(new CustomEvent('tm:auth-changed', { detail: null }));
       window.dispatchEvent(new Event('tm:orders-updated'));
     } catch (e) {

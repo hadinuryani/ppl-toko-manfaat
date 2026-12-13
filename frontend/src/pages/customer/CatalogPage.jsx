@@ -6,22 +6,20 @@
  * =============================================================================
  */
 
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Search,
   ShoppingBag,
   Package,
-  Weight,
   Plus,
   Minus,
-  Check,
   X,
 } from 'lucide-react';
 import { ProductCard, useToast, Button } from '../../components/common';
 import { useCart } from '../../context/CartContext';
 import { productService, authService } from '../../service';
-import { formatRupiah } from '../../utils/formatters';
+import { formatRupiah, getImageUrl } from '../../utils/formatters';
 
 export default function CatalogPage() {
   const toast = useToast();
@@ -31,8 +29,10 @@ export default function CatalogPage() {
   const [products, setProducts] = useState([]);
   const [categoryList, setCategoryList] = useState(['Semua Kategori']);
   const [activeCategory, setActiveCategory] = useState('Semua Kategori');
-  const [searchQuery, setSearchQuery] = useState(searchParams.get('q') || '');
-  const [loading, setLoading] = useState(true);
+  const searchQuery = searchParams.get('q') || '';
+  const filterKey = `${activeCategory}::${searchQuery}`;
+  const [loadedFilterKey, setLoadedFilterKey] = useState('');
+  const loading = loadedFilterKey !== filterKey;
 
   // Ambil data kategori riil dari database (PPL-01)
   useEffect(() => {
@@ -71,7 +71,6 @@ export default function CatalogPage() {
   // Sinkronisasi Produk dari Backend API MySQL (PPL-01)
   useEffect(() => {
     let isMounted = true;
-    setLoading(true);
 
     const loadProducts = async () => {
       try {
@@ -82,13 +81,13 @@ export default function CatalogPage() {
         if (isMounted) {
           setProducts(Array.isArray(data) ? data : []);
         }
-      } catch (err) {
+      } catch {
         if (isMounted) {
           setProducts([]);
         }
       } finally {
         if (isMounted) {
-          setLoading(false);
+          setLoadedFilterKey(filterKey);
         }
       }
     };
@@ -100,19 +99,13 @@ export default function CatalogPage() {
       isMounted = false;
       window.removeEventListener('tm:products-updated', loadProducts);
     };
-  }, [activeCategory, searchQuery]);
-
-  useEffect(() => {
-    const q = searchParams.get('q') || '';
-    setSearchQuery(q);
-  }, [searchParams]);
+  }, [activeCategory, searchQuery, filterKey]);
 
   const handleSearchChange = (val) => {
-    setSearchQuery(val);
     if (val.trim()) {
-      setSearchParams({ q: val.trim() });
+      setSearchParams({ q: val }, { replace: true });
     } else {
-      setSearchParams({});
+      setSearchParams({}, { replace: true });
     }
   };
 
@@ -164,8 +157,8 @@ export default function CatalogPage() {
             Katalog Produk
           </h1>
           <p className="text-xs text-slate-500">
-            {filteredProducts.length} produk ATK tersedia
-            {searchQuery && (
+            {loading ? 'Memuat katalog produk ATK...' : `${filteredProducts.length} produk ATK tersedia`}
+            {!loading && searchQuery && (
               <span> untuk pencarian &quot;{searchQuery}&quot;</span>
             )}
           </p>
@@ -206,7 +199,23 @@ export default function CatalogPage() {
       </div>
 
       {/* Grid Produk */}
-      {filteredProducts.length === 0 ? (
+      {loading && products.length === 0 ? (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+          {Array.from({ length: 8 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="rounded-xl border border-slate-200 bg-white overflow-hidden animate-pulse"
+            >
+              <div className="aspect-4/3 w-full bg-slate-100" />
+              <div className="p-4 space-y-2.5">
+                <div className="h-3 bg-slate-100 rounded w-1/2" />
+                <div className="h-4 bg-slate-100 rounded w-4/5" />
+                <div className="h-5 bg-slate-100 rounded w-2/3 mt-3" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : filteredProducts.length === 0 ? (
         <div className="p-12 bg-white rounded-xl border border-slate-200 text-center space-y-2">
           <ShoppingBag className="w-8 h-8 text-slate-300 mx-auto" />
           <h3 className="text-xs font-bold text-slate-800">Produk tidak ditemukan</h3>
@@ -285,9 +294,9 @@ export default function CatalogPage() {
               <div className="flex flex-col sm:flex-row gap-3.5">
                 {/* Frame Foto Produk */}
                 <div className="w-full sm:w-32 h-32 rounded-xl bg-slate-50 border border-slate-200 overflow-hidden flex items-center justify-center shrink-0">
-                  {selectedProduct.image ? (
+                  {getImageUrl(selectedProduct.image) ? (
                     <img
-                      src={selectedProduct.image}
+                      src={getImageUrl(selectedProduct.image)}
                       alt={selectedProduct.name}
                       className="w-full h-full object-cover"
                     />

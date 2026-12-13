@@ -1,5 +1,3 @@
-import React from 'react';
-
 /**
  * Minimalist TabFilter Component
  * Menggunakan variabel tema Tailwind v4: bg-primary, border-primary, dll.

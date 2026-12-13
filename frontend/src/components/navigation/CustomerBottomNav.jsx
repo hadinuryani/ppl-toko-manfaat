@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Store,
@@ -180,7 +180,7 @@ export default function CustomerBottomNav({ cartCount = 0, user = null }) {
         onClose={() => setLogoutConfirmOpen(false)}
         onConfirm={handleExecuteLogout}
         title="Konfirmasi Keluar Akun"
-        message="Apakah Anda yakin ingin keluar dari akun Toko Manfaat? Anda perlu masuk kembali untuk mengakses keranjang belanja dan riwayat pesanan."
+        message="Apakah Anda yakin ingin keluar dari akun Toko Manfaat? Anda dapat masuk kembali kapan saja untuk melanjutkan checkout dan memantau riwayat pesanan."
         confirmText="Ya, Keluar"
         cancelText="Batal"
         confirmVariant="danger"

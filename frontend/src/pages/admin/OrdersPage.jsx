@@ -6,13 +6,12 @@
  * =============================================================================
  */
 
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Search,
   Truck,
   Printer,
   Eye,
-  FileText,
   RefreshCw,
   X,
 } from 'lucide-react';
@@ -30,52 +29,39 @@ import logo from '../../assets/logo.png';
 
 export default function OrdersPage() {
   const toast = useToast();
-  const [orders, setOrders] = useState(() => {
-    try {
-      const saved = localStorage.getItem('tm_customer_orders');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        return Array.isArray(parsed) ? parsed.map(normalizeOrder).filter(Boolean) : [];
-      }
-      return [];
-    } catch {
-      return [];
-    }
-  });
-  const [loading, setLoading] = useState(false);
+  const [orders, setOrders] = useState([]);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [loadedTick, setLoadedTick] = useState(-1);
+  const loading = loadedTick !== refreshTick;
   const [activeTab, setActiveTab] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Fetch data pesanan dari backend API (PPL-08)
-  const fetchOrders = async () => {
-    setLoading(true);
-    try {
-      const data = await orderService.getAdminOrders();
-      if (Array.isArray(data)) {
-        const normalized = data.map(normalizeOrder).filter(Boolean);
-        setOrders(normalized);
-        localStorage.setItem('tm_customer_orders', JSON.stringify(normalized));
-      }
-    } catch (err) {
-      console.warn('Gagal memuat pesanan dari backend, menggunakan data lokal:', err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const fetchOrders = () => setRefreshTick((t) => t + 1);
 
   useEffect(() => {
-    fetchOrders();
-    const handleSyncOrders = () => {
-      try {
-        const saved = localStorage.getItem('tm_customer_orders');
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          setOrders(Array.isArray(parsed) ? parsed.map(normalizeOrder).filter(Boolean) : []);
+    let isMounted = true;
+    orderService
+      .getAdminOrders()
+      .then((data) => {
+        if (isMounted && Array.isArray(data)) {
+          setOrders(data.map(normalizeOrder).filter(Boolean));
         }
-      } catch {}
+      })
+      .catch((err) => {
+        console.warn('Gagal memuat pesanan dari backend:', err.message);
+      })
+      .finally(() => {
+        if (isMounted) setLoadedTick(refreshTick);
+      });
+    return () => {
+      isMounted = false;
     };
-    window.addEventListener('tm:orders-updated', handleSyncOrders);
-    return () => window.removeEventListener('tm:orders-updated', handleSyncOrders);
+  }, [refreshTick]);
+
+  useEffect(() => {
+    const onUpdated = () => setRefreshTick((t) => t + 1);
+    window.addEventListener('tm:orders-updated', onUpdated);
+    return () => window.removeEventListener('tm:orders-updated', onUpdated);
   }, []);
 
   // Modal States
@@ -160,11 +146,6 @@ export default function OrdersPage() {
             }
           : o
       );
-      try {
-        localStorage.setItem('tm_customer_orders', JSON.stringify(updated));
-      } catch (err) {
-        console.error(err);
-      }
       window.dispatchEvent(new Event('tm:orders-updated'));
       return updated;
     });
@@ -425,6 +406,7 @@ export default function OrdersPage() {
       <Table
         columns={tableColumns}
         data={filteredOrders}
+        isLoading={loading}
         emptyMessage="Tidak ada pesanan yang cocok dengan filter."
       />
 

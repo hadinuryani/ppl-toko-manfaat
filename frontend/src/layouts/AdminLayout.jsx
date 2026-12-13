@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Outlet, useNavigate, useLocation, Navigate } from 'react-router-dom';
 import {
   LayoutGrid,
@@ -15,6 +15,7 @@ import { authService } from '../service';
  * Konfigurasi Menu Navigasi Admin Toko Manfaat
  * Dikelola di level Layout agar terpusat dan konsisten.
  */
+// eslint-disable-next-line react-refresh/only-export-components
 export const adminNavigation = [
   {
     label: 'Dashboard Omzet',
@@ -58,9 +59,8 @@ export const adminNavigation = [
 export default function AdminLayout({
   children,
   pageTitle,
-  pageSubtitle,
 }) {
-  const [sidebarOpen, setSidebarOpen] = useState(() => {
+  const [sidebarOpen] = useState(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('tm_admin_sidebar_open');
       if (saved !== null) return saved === 'true';
@@ -83,18 +83,14 @@ export default function AdminLayout({
 
   const activeTitle = pageTitle || getPageTitle(location.pathname);
 
-  // Proteksi Akses Instan: Cegah kebocoran/kedipan konten admin untuk user non-admin
-  if (!authService.isAdmin()) {
-    return <Navigate to="/login" replace />;
+  // Proteksi Akses Instan: Tamu diarahkan ke login dengan ?redirect, sedangkan customer diarahkan ke katalog
+  if (!authService.isAuthenticated()) {
+    const target = encodeURIComponent(`${location.pathname}${location.search}`);
+    return <Navigate to={`/login?redirect=${target}`} replace />;
   }
-
-  const handleToggleSidebar = () => {
-    setSidebarOpen((prev) => {
-      const next = !prev;
-      localStorage.setItem('tm_admin_sidebar_open', String(next));
-      return next;
-    });
-  };
+  if (!authService.isAdmin()) {
+    return <Navigate to="/" replace />;
+  }
 
   const handleLogout = () => {
     setLogoutConfirmOpen(true);

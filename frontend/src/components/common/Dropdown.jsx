@@ -1,4 +1,4 @@
-import React from 'react';
+import { useId } from 'react';
 import { ChevronDown } from 'lucide-react';
 
 /**
@@ -19,7 +19,8 @@ export default function Dropdown({
   className = '',
   ...props
 }) {
-  const selectId = id || name || Math.random().toString(36).substr(2, 9);
+  const autoId = useId();
+  const selectId = id || name || autoId;
 
   return (
     <div className={`w-full ${className}`}>

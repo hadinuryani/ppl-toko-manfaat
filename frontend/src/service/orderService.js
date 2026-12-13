@@ -162,6 +162,34 @@ export const orderService = {
   },
 
   /**
+   * Menerbitkan ulang token Snap Midtrans untuk melanjutkan pembayaran pesanan pending (PPL-04/PPL-05)
+   * @param {string} orderId
+   */
+  async resumeOrderPayment(orderId) {
+    try {
+      const response = await api.post(`/orders/${orderId}/pay`);
+      return response?.data;
+    } catch (error) {
+      console.warn(`[orderService.resumeOrderPayment] Gagal memulai pembayaran ID ${orderId}:`, error.message);
+      throw error;
+    }
+  },
+
+  /**
+   * Membatalkan pesanan berstatus pending milik pelanggan dan mengembalikan stok (PPL-04/PPL-05)
+   * @param {string} orderId
+   */
+  async cancelOrder(orderId) {
+    try {
+      const response = await api.patch(`/customer/orders/${orderId}/cancel`);
+      return response;
+    } catch (error) {
+      console.warn(`[orderService.cancelOrder] Gagal membatalkan pesanan ID ${orderId}:`, error.message);
+      throw error;
+    }
+  },
+
+  /**
    * Mengonfirmasi bahwa paket pesanan telah diterima (status 'completed') (PPL-05)
    * @param {string} orderId
    */
