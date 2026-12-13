@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -108,6 +109,13 @@ func (h *ProductHandler) Create(c *gin.Context) {
 			})
 			return
 		}
+		if errors.Is(err, service.ErrInvalidProductImage) {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"success": false,
+				"message": err.Error(),
+			})
+			return
+		}
 
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"success": false,
@@ -151,6 +159,20 @@ func (h *ProductHandler) Update(c *gin.Context) {
 			c.JSON(http.StatusNotFound, gin.H{
 				"success": false,
 				"message": "Produk yang akan diedit tidak ditemukan",
+			})
+			return
+		}
+		if errors.Is(err, service.ErrSKUAlreadyExists) {
+			c.JSON(http.StatusConflict, gin.H{
+				"success": false,
+				"message": "Kode SKU sudah digunakan oleh produk lain. Silakan gunakan kode unik.",
+			})
+			return
+		}
+		if errors.Is(err, service.ErrInvalidProductImage) {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"success": false,
+				"message": err.Error(),
 			})
 			return
 		}
@@ -291,8 +313,18 @@ func (h *ProductHandler) UploadImage(c *gin.Context) {
 		return
 	}
 
+	uploadDir := "./uploads/products"
+	if err := os.MkdirAll(uploadDir, 0755); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"success": false,
+			"message": "Gagal menyiapkan direktori penyimpanan foto produk",
+			"error":   err.Error(),
+		})
+		return
+	}
+
 	filename := fmt.Sprintf("prod_%d%s", time.Now().UnixNano(), ext)
-	dst := filepath.Join("./uploads/products", filename)
+	dst := filepath.Join(uploadDir, filename)
 
 	if err := c.SaveUploadedFile(file, dst); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{

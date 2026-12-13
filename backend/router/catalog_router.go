@@ -2,11 +2,13 @@ package router
 
 import (
 	"github.com/gin-gonic/gin"
+	"github.com/hadi/backend-toko-manfaat/config"
 	"github.com/hadi/backend-toko-manfaat/handler"
+	"github.com/hadi/backend-toko-manfaat/middleware"
 )
 
 // SetupCatalogRoutes mendaftarkan endpoint untuk Kategori, Katalog Produk, dan Admin Master Produk (PPL-01, PPL-07)
-func SetupCatalogRoutes(apiGroup *gin.RouterGroup, catHandler *handler.CategoryHandler, prodHandler *handler.ProductHandler) {
+func SetupCatalogRoutes(apiGroup *gin.RouterGroup, catHandler *handler.CategoryHandler, prodHandler *handler.ProductHandler, jwtCfg *config.JWTConfig) {
 	// Endpoint Kategori ATK
 	apiGroup.GET("/categories", catHandler.GetCategories)
 
@@ -16,6 +18,7 @@ func SetupCatalogRoutes(apiGroup *gin.RouterGroup, catHandler *handler.CategoryH
 
 	// Endpoint Pengelolaan Master Produk & Stok Pemilik Toko / Admin (PPL-07)
 	adminProducts := apiGroup.Group("/admin/products")
+	adminProducts.Use(middleware.JWTMiddleware(jwtCfg), middleware.RequireAdmin())
 	{
 		adminProducts.GET("", prodHandler.GetCatalog)
 		adminProducts.POST("", prodHandler.Create)
