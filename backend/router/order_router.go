@@ -14,6 +14,7 @@ func SetupOrderRoutes(apiGroup *gin.RouterGroup, orderHandler *handler.OrderHand
 
 	apiGroup.POST("/orders", authRequired, orderHandler.CreateOrder)
 	apiGroup.GET("/orders/:id", authRequired, orderHandler.GetOrderDetail)
+	apiGroup.POST("/orders/:id/pay", authRequired, orderHandler.PayOrder)
 
 	// Endpoint Riwayat & Konfirmasi Pesanan Pembeli (PPL-05)
 	customerOrders := apiGroup.Group("/customer/orders")
@@ -21,12 +22,14 @@ func SetupOrderRoutes(apiGroup *gin.RouterGroup, orderHandler *handler.OrderHand
 	{
 		customerOrders.GET("", orderHandler.GetCustomerOrders)
 		customerOrders.PATCH("/:id/complete", orderHandler.ConfirmReceived)
+		customerOrders.PATCH("/:id/cancel", orderHandler.CancelOrder)
 	}
 	apiGroup.PATCH("/orders/:id/complete", authRequired, orderHandler.ConfirmReceived)
 	apiGroup.POST("/orders/:id/confirm-received", authRequired, orderHandler.ConfirmReceived)
 
 	// Endpoint Manajemen Pesanan Admin, Cetak Label & Input Resi (PPL-08)
 	adminOrders := apiGroup.Group("/admin/orders")
+	adminOrders.Use(authRequired, middleware.RequireAdmin())
 	{
 		adminOrders.GET("", orderHandler.GetAdminOrders)
 		adminOrders.PATCH("/:id/tracking", orderHandler.UpdateTracking)

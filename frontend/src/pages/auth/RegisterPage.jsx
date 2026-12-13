@@ -7,9 +7,9 @@
  * =============================================================================
  */
 
-import React, { useState } from 'react';
-import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { UserPlus, ArrowLeft, Mail, Lock, Phone, User, Loader2 } from 'lucide-react';
+import { useState } from 'react';
+import { Link, Navigate, useNavigate, useLocation } from 'react-router-dom';
+import { UserPlus, ArrowLeft, Loader2 } from 'lucide-react';
 import { Button, useToast } from '../../components/common';
 import { authService } from '../../service';
 import logo from '../../assets/logo.png';
@@ -32,6 +32,10 @@ export default function RegisterPage() {
     password: '',
   });
   const [formErrors, setFormErrors] = useState({});
+
+  if (authService.isAuthenticated() && !isLoading) {
+    return <Navigate to={authService.isAdmin() ? '/admin/dashboard' : (safeRedirect || '/')} replace />;
+  }
 
   const handleFieldChange = (field, value) => {
     setFormData((prev) => ({ ...prev, [field]: value }));

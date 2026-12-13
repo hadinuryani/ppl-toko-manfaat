@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import { createContext, useContext, useState, useCallback } from 'react';
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react';
 
 // Create Context for Toast Notifications
@@ -59,6 +59,7 @@ export function ToastProvider({ children }) {
  * const toast = useToast();
  * toast.success('Produk ditambahkan ke keranjang!');
  */
+// eslint-disable-next-line react-refresh/only-export-components
 export function useToast() {
   const context = useContext(ToastContext);
   if (!context) {

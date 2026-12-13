@@ -106,34 +106,123 @@ func (r *orderRepository) CreateOrder(ctx context.Context, order *model.Order, i
 	return nil
 }
 
-// UpdatePaymentSuccess memperbarui status pesanan menjadi 'paid' pasca pembayaran Midtrans berhasil (khusus status pending)
+type orderRestoreItem struct {
+	productID string
+	qty       int
+}
+
+func fetchOrderItemsTx(ctx context.Context, tx *sql.Tx, dbOrderID string) ([]orderRestoreItem, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT product_id, qty FROM order_items WHERE order_id = ?`, dbOrderID)
+	if err != nil {
+		return nil, fmt.Errorf("gagal membaca item pesanan: %w", err)
+	}
+	defer rows.Close()
+
+	var items []orderRestoreItem
+	for rows.Next() {
+		var it orderRestoreItem
+		if scanErr := rows.Scan(&it.productID, &it.qty); scanErr != nil {
+			return nil, fmt.Errorf("gagal memindai item pesanan: %w", scanErr)
+		}
+		items = append(items, it)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterasi item pesanan: %w", err)
+	}
+	return items, nil
+}
+
+func restoreOrderStockTx(ctx context.Context, tx *sql.Tx, dbOrderID string) error {
+	items, err := fetchOrderItemsTx(ctx, tx, dbOrderID)
+	if err != nil {
+		return err
+	}
+	for _, it := range items {
+		if _, err := tx.ExecContext(ctx, `UPDATE products SET stock = stock + ? WHERE id = ?`, it.qty, it.productID); err != nil {
+			return fmt.Errorf("gagal mengembalikan stok produk %s: %w", it.productID, err)
+		}
+	}
+	return nil
+}
+
+// adjustSalesHistoryTx memperbarui histori penjualan minggu berjalan (week_current) saat pesanan lunas (+1) atau dibatalkan setelah lunas (-1)
+func adjustSalesHistoryTx(ctx context.Context, tx *sql.Tx, dbOrderID string, sign int) error {
+	items, err := fetchOrderItemsTx(ctx, tx, dbOrderID)
+	if err != nil {
+		return err
+	}
+	for _, it := range items {
+		if it.productID == "" || it.qty <= 0 {
+			continue
+		}
+		var count int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sales_history WHERE product_id = ?`, it.productID).Scan(&count); err != nil {
+			return fmt.Errorf("gagal cek sales_history produk %s: %w", it.productID, err)
+		}
+		if count > 0 {
+			if sign > 0 {
+				if _, err := tx.ExecContext(ctx, `UPDATE sales_history SET week_current = week_current + ?, updated_at = NOW() WHERE product_id = ?`, it.qty, it.productID); err != nil {
+					return fmt.Errorf("gagal update sales_history produk %s: %w", it.productID, err)
+				}
+			} else {
+				if _, err := tx.ExecContext(ctx, `UPDATE sales_history SET week_current = GREATEST(0, week_current - ?), updated_at = NOW() WHERE product_id = ?`, it.qty, it.productID); err != nil {
+					return fmt.Errorf("gagal rollback sales_history produk %s: %w", it.productID, err)
+				}
+			}
+		} else if sign > 0 {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO sales_history (product_id, week_minus_2, week_minus_1, week_current) VALUES (?, 0, 0, ?)`, it.productID, it.qty); err != nil {
+				return fmt.Errorf("gagal insert sales_history produk %s: %w", it.productID, err)
+			}
+		}
+	}
+	return nil
+}
+
+// UpdatePaymentSuccess memperbarui status pesanan menjadi 'paid' dan menyinkronkan sales_history secara atomik (khusus status pending)
 func (r *orderRepository) UpdatePaymentSuccess(ctx context.Context, orderID string) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("gagal memulai transaksi pembayaran: %w", err)
+	}
+	defer tx.Rollback()
+
+	var dbOrderID, currentStatus, currentPaymentStatus string
+	err = tx.QueryRowContext(
+		ctx,
+		`SELECT id, status, payment_status FROM orders WHERE id = ? OR order_number = ? FOR UPDATE`,
+		orderID, orderID,
+	).Scan(&dbOrderID, &currentStatus, &currentPaymentStatus)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("pesanan '%s' tidak ditemukan", orderID)
+		}
+		return fmt.Errorf("gagal membaca status pesanan: %w", err)
+	}
+
+	if currentStatus != "pending" || currentPaymentStatus != "pending" {
+		// Idempoten: sudah lunas / diproses sebelumnya
+		return nil
+	}
+
 	now := time.Now()
-	query := `
-		UPDATE orders 
-		SET payment_status = 'paid', status = 'paid', paid_at = ? 
-		WHERE (id = ? OR order_number = ?) AND payment_status = 'pending' AND status = 'pending'
-	`
-	res, err := r.db.ExecContext(ctx, query, now, orderID, orderID)
+	res, err := tx.ExecContext(
+		ctx,
+		`UPDATE orders SET payment_status = 'paid', status = 'paid', paid_at = ? WHERE id = ? AND payment_status = 'pending' AND status = 'pending'`,
+		now, dbOrderID,
+	)
 	if err != nil {
 		return fmt.Errorf("gagal update status pembayaran pesanan: %w", err)
 	}
 
 	rowsAffected, _ := res.RowsAffected()
-	if rowsAffected == 0 {
-		// Pastikan apakah order benar-benar ada (idempoten jika sudah paid/shipped/completed)
-		var exists int
-		checkErr := r.db.QueryRowContext(
-			ctx,
-			"SELECT COUNT(*) FROM orders WHERE id = ? OR order_number = ?",
-			orderID, orderID,
-		).Scan(&exists)
-		if checkErr != nil {
-			return fmt.Errorf("gagal memeriksa keberadaan pesanan: %w", checkErr)
+	if rowsAffected > 0 {
+		if err := adjustSalesHistoryTx(ctx, tx, dbOrderID, 1); err != nil {
+			return err
 		}
-		if exists == 0 {
-			return fmt.Errorf("pesanan '%s' tidak ditemukan", orderID)
-		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("gagal commit transaksi pembayaran pesanan: %w", err)
 	}
 
 	return nil
@@ -178,34 +267,8 @@ func (r *orderRepository) UpdatePaymentFailed(ctx context.Context, orderID strin
 		return fmt.Errorf("gagal memperbarui status pembatalan pesanan: %w", err)
 	}
 
-	// Kembalikan stok seluruh item produk pada pesanan yang dibatalkan
-	type restoreItem struct {
-		productID string
-		qty       int
-	}
-	var itemsToRestore []restoreItem
-	rows, err := tx.QueryContext(ctx, `SELECT product_id, qty FROM order_items WHERE order_id = ?`, dbOrderID)
-	if err != nil {
-		return fmt.Errorf("gagal membaca item pesanan untuk pengembalian stok: %w", err)
-	}
-	for rows.Next() {
-		var it restoreItem
-		if scanErr := rows.Scan(&it.productID, &it.qty); scanErr != nil {
-			rows.Close()
-			return fmt.Errorf("gagal memindai item pesanan: %w", scanErr)
-		}
-		itemsToRestore = append(itemsToRestore, it)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return fmt.Errorf("error iterasi item pesanan: %w", err)
-	}
-	rows.Close()
-
-	for _, it := range itemsToRestore {
-		if _, err := tx.ExecContext(ctx, `UPDATE products SET stock = stock + ? WHERE id = ?`, it.qty, it.productID); err != nil {
-			return fmt.Errorf("gagal mengembalikan stok produk %s: %w", it.productID, err)
-		}
+	if err := restoreOrderStockTx(ctx, tx, dbOrderID); err != nil {
+		return err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -414,24 +477,57 @@ func (r *orderRepository) FindAll(ctx context.Context, status string) ([]model.O
 	return orders, nil
 }
 
-// UpdateStatus mengubah status alur pesanan (misal: 'shipped', 'completed')
+// UpdateStatus mengubah status alur pesanan (misal: 'shipped', 'completed', 'cancelled') secara atomik
 func (r *orderRepository) UpdateStatus(ctx context.Context, orderID string, status string) error {
-	var query string
-	now := time.Now()
-
-	if status == "shipped" {
-		query = `UPDATE orders SET status = ?, shipped_at = ? WHERE id = ? OR order_number = ?`
-		_, err := r.db.ExecContext(ctx, query, status, now, orderID, orderID)
-		return err
-	} else if status == "completed" {
-		query = `UPDATE orders SET status = ?, completed_at = ? WHERE id = ? OR order_number = ?`
-		_, err := r.db.ExecContext(ctx, query, status, now, orderID, orderID)
-		return err
-	} else {
-		query = `UPDATE orders SET status = ? WHERE id = ? OR order_number = ?`
-		_, err := r.db.ExecContext(ctx, query, status, orderID, orderID)
-		return err
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("gagal memulai transaksi update status pesanan: %w", err)
 	}
+	defer tx.Rollback()
+
+	var dbOrderID, currentStatus string
+	err = tx.QueryRowContext(
+		ctx,
+		`SELECT id, status FROM orders WHERE id = ? OR order_number = ? FOR UPDATE`,
+		orderID, orderID,
+	).Scan(&dbOrderID, &currentStatus)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("pesanan '%s' tidak ditemukan", orderID)
+		}
+		return fmt.Errorf("gagal membaca status pesanan: %w", err)
+	}
+
+	if currentStatus == status {
+		return nil
+	}
+
+	now := time.Now()
+	switch status {
+	case "shipped":
+		_, err = tx.ExecContext(ctx, `UPDATE orders SET status = ?, shipped_at = ? WHERE id = ?`, status, now, dbOrderID)
+	case "completed":
+		_, err = tx.ExecContext(ctx, `UPDATE orders SET status = ?, completed_at = ? WHERE id = ?`, status, now, dbOrderID)
+	case "cancelled":
+		_, err = tx.ExecContext(ctx, `UPDATE orders SET status = 'cancelled', payment_status = 'failed' WHERE id = ?`, dbOrderID)
+		if err == nil {
+			err = restoreOrderStockTx(ctx, tx, dbOrderID)
+		}
+		if err == nil && (currentStatus == "paid" || currentStatus == "shipped" || currentStatus == "completed") {
+			err = adjustSalesHistoryTx(ctx, tx, dbOrderID, -1)
+		}
+	default:
+		_, err = tx.ExecContext(ctx, `UPDATE orders SET status = ? WHERE id = ?`, status, dbOrderID)
+	}
+	if err != nil {
+		return fmt.Errorf("gagal memperbarui status pesanan: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("gagal commit update status pesanan: %w", err)
+	}
+
+	return nil
 }
 
 // UpdateTrackingNumber memperbarui nomor resi pengiriman kurir

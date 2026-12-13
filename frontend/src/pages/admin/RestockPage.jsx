@@ -6,10 +6,9 @@
  * =============================================================================
  */
 
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Calculator,
-  AlertTriangle,
   RefreshCw,
   Save,
   PackagePlus,
@@ -27,47 +26,53 @@ import { productService } from '../../service/productService';
 
 export default function RestockPage() {
   const toast = useToast();
-  const [loading, setLoading] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [loadedTick, setLoadedTick] = useState(-1);
+  const loading = loadedTick !== refreshTick;
   const [restockList, setRestockList] = useState([]);
   const [activeTab, setActiveTab] = useState('all'); // 'all' | 'critical'
 
   // Fetch data rekomendasi restock dari backend API (PPL-09)
-  const fetchRestockData = async () => {
-    setLoading(true);
-    try {
-      const data = await restockService.getRecommendations();
-      if (Array.isArray(data)) {
-        const mapped = data.map((item) => ({
-          id: item.productId || item.id,
-          name: item.name,
-          sku: item.sku,
-          category: item.category,
-          stock: item.stock,
-          minStockAlert: item.minStockAlert,
-          salesHistory: {
-            weekMinus2: item.weekMinus2 ?? 0,
-            weekMinus1: item.weekMinus1 ?? 0,
-            weekCurrent: item.weekCurrent ?? 0,
-          },
-          sma: item.sma,
-          roundedSMA: item.roundedSMA,
-          totalSales3Weeks: item.totalSales3Weeks,
-          deficit: item.deficit,
-          recommendedOrder: item.recommendedOrder,
-          isCritical: item.isCritical,
-        }));
-        setRestockList(mapped);
-      }
-    } catch (err) {
-      console.warn('Gagal memuat rekomendasi restock dari backend:', err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const fetchRestockData = () => setRefreshTick((t) => t + 1);
 
   useEffect(() => {
-    fetchRestockData();
-  }, []);
+    let isMounted = true;
+    restockService
+      .getRecommendations()
+      .then((data) => {
+        if (isMounted && Array.isArray(data)) {
+          const mapped = data.map((item) => ({
+            id: item.productId || item.id,
+            name: item.name,
+            sku: item.sku,
+            category: item.category,
+            stock: item.stock,
+            minStockAlert: item.minStockAlert,
+            salesHistory: {
+              weekMinus2: item.weekMinus2 ?? 0,
+              weekMinus1: item.weekMinus1 ?? 0,
+              weekCurrent: item.weekCurrent ?? 0,
+            },
+            sma: item.sma,
+            roundedSMA: item.roundedSMA,
+            totalSales3Weeks: item.totalSales3Weeks,
+            deficit: item.deficit,
+            recommendedOrder: item.recommendedOrder,
+            isCritical: item.isCritical,
+          }));
+          setRestockList(mapped);
+        }
+      })
+      .catch((err) => {
+        console.warn('Gagal memuat rekomendasi restock dari backend:', err.message);
+      })
+      .finally(() => {
+        if (isMounted) setLoadedTick(refreshTick);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [refreshTick]);
 
   // Modal Simulasi Rumus SMA Interaktif
   const [calcModalOpen, setCalcModalOpen] = useState(false);
@@ -422,6 +427,7 @@ export default function RestockPage() {
       <Table
         columns={tableColumns}
         data={filteredData}
+        isLoading={loading}
         emptyMessage="Semua stok produk saat ini dalam batas aman menurut estimasi SMA."
       />
 

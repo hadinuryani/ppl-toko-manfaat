@@ -36,6 +36,17 @@ func (s *stubOrderService) Create(ctx context.Context, userID *int64, req *model
 	return s.CreateOrder(ctx, userID, req)
 }
 
+func (s *stubOrderService) ResumeOrderPayment(_ context.Context, id string) (*model.CreateOrderResponse, error) {
+	return &model.CreateOrderResponse{
+		Order:     model.Order{ID: id, OrderNumber: "TM-TEST-1", Status: "pending"},
+		SnapToken: "midtrans-snap-TM-TEST-1",
+	}, nil
+}
+
+func (s *stubOrderService) CancelOrder(_ context.Context, _ string) error {
+	return nil
+}
+
 func (s *stubOrderService) SimulatePaymentSuccess(_ context.Context, _ string) error {
 	return nil
 }
@@ -96,6 +107,9 @@ func setupOrderTestRouter(svc *stubOrderService) (*gin.Engine, *config.JWTConfig
 	}
 	api := r.Group("/api")
 	SetupOrderRoutes(api, handler.NewOrderHandler(svc), jwtCfg)
+	SetupCatalogRoutes(api, handler.NewCategoryHandler(nil), handler.NewProductHandler(nil), jwtCfg)
+	SetupRestockRoutes(api, handler.NewRestockHandler(nil), jwtCfg)
+	SetupDashboardRoutes(api, handler.NewDashboardHandler(nil), jwtCfg)
 	return r, jwtCfg
 }
 
@@ -136,10 +150,25 @@ func TestOrderRoutesRequireCustomerAuthAndOwnership(t *testing.T) {
 		{"owner order detail allowed", http.MethodGet, "/api/orders/ORD-TEST-1", "", custToken, http.StatusOK},
 		{"other customer confirm forbidden", http.MethodPatch, "/api/customer/orders/ORD-TEST-1/complete", "", otherCustToken, http.StatusForbidden},
 		{"owner confirm allowed", http.MethodPatch, "/api/customer/orders/ORD-TEST-1/complete", "", custToken, http.StatusOK},
+		{"guest pay order rejected", http.MethodPost, "/api/orders/ORD-TEST-1/pay", "", "", http.StatusUnauthorized},
+		{"other customer pay order forbidden", http.MethodPost, "/api/orders/ORD-TEST-1/pay", "", otherCustToken, http.StatusForbidden},
+		{"owner pay order allowed", http.MethodPost, "/api/orders/ORD-TEST-1/pay", "", custToken, http.StatusOK},
+		{"guest cancel order rejected", http.MethodPatch, "/api/customer/orders/ORD-TEST-1/cancel", "", "", http.StatusUnauthorized},
+		{"other customer cancel forbidden", http.MethodPatch, "/api/customer/orders/ORD-TEST-1/cancel", "", otherCustToken, http.StatusForbidden},
+		{"owner cancel allowed", http.MethodPatch, "/api/customer/orders/ORD-TEST-1/cancel", "", custToken, http.StatusOK},
 		{"guest simulate payment rejected", http.MethodPost, "/api/payment/simulate", `{"order_id":"ORD-TEST-1"}`, "", http.StatusUnauthorized},
 		{"other customer simulate forbidden", http.MethodPost, "/api/payment/simulate", `{"order_id":"ORD-TEST-1"}`, otherCustToken, http.StatusForbidden},
 		{"owner simulate payment allowed", http.MethodPost, "/api/payment/simulate", `{"order_id":"ORD-TEST-1"}`, custToken, http.StatusOK},
 		{"midtrans webhook stays public", http.MethodPost, "/api/payment/notification", `{"order_id":"ORD-TEST-1","transaction_status":"settlement"}`, "", http.StatusOK},
+		{"guest admin orders rejected", http.MethodGet, "/api/admin/orders", "", "", http.StatusUnauthorized},
+		{"customer admin orders forbidden", http.MethodGet, "/api/admin/orders", "", custToken, http.StatusForbidden},
+		{"admin orders allowed", http.MethodGet, "/api/admin/orders", "", adminToken, http.StatusOK},
+		{"guest admin products create rejected", http.MethodPost, "/api/admin/products", `{}`, "", http.StatusUnauthorized},
+		{"customer admin products create forbidden", http.MethodPost, "/api/admin/products", `{}`, custToken, http.StatusForbidden},
+		{"guest admin restock rejected", http.MethodGet, "/api/admin/restock", "", "", http.StatusUnauthorized},
+		{"customer admin restock forbidden", http.MethodGet, "/api/admin/restock", "", custToken, http.StatusForbidden},
+		{"guest admin dashboard rejected", http.MethodGet, "/api/admin/dashboard/stats", "", "", http.StatusUnauthorized},
+		{"customer admin dashboard forbidden", http.MethodGet, "/api/admin/dashboard/stats", "", custToken, http.StatusForbidden},
 	}
 
 	for _, tc := range cases {

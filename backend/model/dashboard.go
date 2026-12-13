@@ -3,6 +3,7 @@ package model
 // DashboardMetrics merepresentasikan indikator kinerja utama (KPI) penjualan (PPL-10)
 type DashboardMetrics struct {
 	TotalRevenue         int64  `json:"totalRevenue"`
+	WeeklyRevenue        int64  `json:"weeklyRevenue"`
 	RevenueGrowth        string `json:"revenueGrowth"`
 	TotalOrders          int    `json:"totalOrders"`
 	OrdersGrowth         string `json:"ordersGrowth"`

@@ -6,7 +6,7 @@
  * =============================================================================
  */
 
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ShoppingCart,
@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
 import { cartService, authService } from '../../service';
-import { formatRupiah } from '../../utils/formatters';
+import { formatRupiah, getImageUrl } from '../../utils/formatters';
 
 export default function CartPage() {
   const {
@@ -40,28 +40,27 @@ export default function CartPage() {
 
   // Validasi Ketersediaan Stok & Harga Grosir ke Backend API (PPL-02)
   useEffect(() => {
+    if (cartItems.length === 0) return undefined;
     let isMounted = true;
-    if (cartItems.length > 0) {
-      cartService
-        .validateCart(cartItems)
-        .then((res) => {
-          if (isMounted && res && res.warnings && res.warnings.length > 0) {
-            setWarnings(res.warnings);
-          } else if (isMounted) {
-            setWarnings([]);
-          }
-        })
-        .catch(() => {
-          // Abaikan jika backend sedang offline
-        });
-    } else if (isMounted) {
-      setWarnings([]);
-    }
+    cartService
+      .validateCart(cartItems)
+      .then((res) => {
+        if (isMounted && res && res.warnings && res.warnings.length > 0) {
+          setWarnings(res.warnings);
+        } else if (isMounted) {
+          setWarnings([]);
+        }
+      })
+      .catch(() => {
+        // Abaikan jika backend sedang offline
+      });
 
     return () => {
       isMounted = false;
     };
   }, [cartItems]);
+
+  const activeWarnings = cartItems.length > 0 ? warnings : [];
 
   if (cartItems.length === 0) {
     return (
@@ -108,13 +107,13 @@ export default function CartPage() {
       </div>
 
       {/* Peringatan Ketersediaan Stok dari Server */}
-      {warnings.length > 0 && (
+      {activeWarnings.length > 0 && (
         <div className="p-3.5 bg-amber-50/90 border border-amber-200/80 rounded-xl flex items-start gap-2.5 text-xs text-amber-900 shadow-2xs">
           <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
           <div className="space-y-1">
             <span className="font-semibold block">Pemberitahuan Ketersediaan Stok:</span>
             <ul className="list-disc list-inside space-y-0.5 text-amber-800 text-[11px]">
-              {warnings.map((w, idx) => (
+              {activeWarnings.map((w, idx) => (
                 <li key={idx}>{w}</li>
               ))}
             </ul>
@@ -128,14 +127,12 @@ export default function CartPage() {
         <div className="lg:col-span-8 space-y-3">
           <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100">
             {cartItems.map((item) => {
-              const unitSaving = item.price - item.wholesalePrice;
-
               return (
                 <div key={item.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-10 h-10 rounded-lg bg-slate-50 flex items-center justify-center shrink-0 text-slate-400 border border-slate-200/60 overflow-hidden">
-                      {item.image ? (
-                        <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
+                      {getImageUrl(item.image) ? (
+                        <img src={getImageUrl(item.image)} alt={item.name} className="w-full h-full object-cover" />
                       ) : (
                         <Package className="w-5 h-5 stroke-[1.2]" />
                       )}

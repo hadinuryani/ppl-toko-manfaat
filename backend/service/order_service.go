@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math/rand"
 	"net/http"
 	"strings"
@@ -22,10 +23,18 @@ import (
 // ErrInvalidMidtransSignature menandakan signature_key webhook Midtrans tidak valid
 var ErrInvalidMidtransSignature = errors.New("signature_key notifikasi Midtrans tidak valid")
 
+// ErrOrderNotFound menandakan pesanan tidak ditemukan
+var ErrOrderNotFound = errors.New("pesanan tidak ditemukan")
+
+// ErrInvalidOrderStatus menandakan transisi status pesanan tidak valid
+var ErrInvalidOrderStatus = errors.New("perubahan status pesanan tidak valid")
+
 // OrderService mendefinisikan alur pembuatan pesanan & integrasi Midtrans Sandbox (PPL-04, PPL-05, PPL-08)
 type OrderService interface {
 	CreateOrder(ctx context.Context, userID *int64, req *model.CreateOrderRequest) (*model.CreateOrderResponse, error)
 	Create(ctx context.Context, userID *int64, req *model.CreateOrderRequest) (*model.CreateOrderResponse, error)
+	ResumeOrderPayment(ctx context.Context, orderID string) (*model.CreateOrderResponse, error)
+	CancelOrder(ctx context.Context, orderID string) error
 	SimulatePaymentSuccess(ctx context.Context, orderID string) error
 	HandlePaymentNotification(ctx context.Context, req *model.MidtransNotificationRequest) (string, error)
 	ConfirmOrderReceived(ctx context.Context, orderID string) error
@@ -169,9 +178,11 @@ func (s *orderService) CreateOrder(ctx context.Context, userID *int64, req *mode
 	snapToken := fmt.Sprintf("midtrans-snap-%s", orderNumber)
 	redirectURL := fmt.Sprintf("https://app.sandbox.midtrans.com/snap/v2/vtweb/%s", snapToken)
 
-	if liveSnap, err := s.requestMidtransSnapToken(ctx, order); err == nil && liveSnap != nil {
+	if liveSnap, err := s.requestMidtransSnapToken(ctx, order, order.ID); err == nil && liveSnap != nil {
 		snapToken = liveSnap.Token
 		redirectURL = liveSnap.RedirectURL
+	} else if err != nil {
+		log.Printf("[WARN] Fallback token Midtrans Snap untuk pesanan %s: %v\n", order.ID, err)
 	}
 
 	vaNumber := "8801234899123456" // Default BCA VA
@@ -208,14 +219,17 @@ func (s *orderService) hasLiveMidtransServerKey() bool {
 }
 
 // requestMidtransSnapToken memanggil endpoint Midtrans Snap Sandbox API untuk mendapatkan token transaksi asli
-func (s *orderService) requestMidtransSnapToken(ctx context.Context, order *model.Order) (*midtransSnapResponse, error) {
+func (s *orderService) requestMidtransSnapToken(ctx context.Context, order *model.Order, midtransOrderID string) (*midtransSnapResponse, error) {
 	if !s.hasLiveMidtransServerKey() {
 		return nil, fmt.Errorf("server key midtrans belum dikonfigurasi")
+	}
+	if strings.TrimSpace(midtransOrderID) == "" {
+		midtransOrderID = order.ID
 	}
 
 	payload := map[string]interface{}{
 		"transaction_details": map[string]interface{}{
-			"order_id":     order.ID,
+			"order_id":     midtransOrderID,
 			"gross_amount": order.TotalAmount,
 		},
 		"customer_details": map[string]interface{}{
@@ -296,6 +310,7 @@ func (s *orderService) HandlePaymentNotification(ctx context.Context, req *model
 
 	txStatus := strings.ToLower(strings.TrimSpace(req.TransactionStatus))
 	fraudStatus := strings.ToLower(strings.TrimSpace(req.FraudStatus))
+	baseOrderID := strings.SplitN(req.OrderID, "-RETRY-", 2)[0]
 
 	// Kompatibilitas fallback: jika payload tanpa transaction_status (mode non-live), anggap settlement
 	if txStatus == "" {
@@ -307,24 +322,24 @@ func (s *orderService) HandlePaymentNotification(ctx context.Context, req *model
 		if fraudStatus == "challenge" {
 			return "pending", nil
 		}
-		if err := s.orderRepo.UpdatePaymentSuccess(ctx, req.OrderID); err != nil {
+		if err := s.orderRepo.UpdatePaymentSuccess(ctx, baseOrderID); err != nil {
 			return "", err
 		}
 		return "paid", nil
 	case "settlement":
-		if err := s.orderRepo.UpdatePaymentSuccess(ctx, req.OrderID); err != nil {
+		if err := s.orderRepo.UpdatePaymentSuccess(ctx, baseOrderID); err != nil {
 			return "", err
 		}
 		return "paid", nil
 	case "pending":
 		return "pending", nil
 	case "expire":
-		if err := s.orderRepo.UpdatePaymentFailed(ctx, req.OrderID, "expired"); err != nil {
+		if err := s.orderRepo.UpdatePaymentFailed(ctx, baseOrderID, "expired"); err != nil {
 			return "", err
 		}
 		return "expired", nil
 	case "deny", "cancel":
-		if err := s.orderRepo.UpdatePaymentFailed(ctx, req.OrderID, "failed"); err != nil {
+		if err := s.orderRepo.UpdatePaymentFailed(ctx, baseOrderID, "failed"); err != nil {
 			return "", err
 		}
 		return "cancelled", nil
@@ -348,9 +363,65 @@ func (s *orderService) GetAllOrders(ctx context.Context, status string) ([]model
 	return s.orderRepo.FindAll(ctx, status)
 }
 
+// ResumeOrderPayment menerbitkan token Snap Midtrans baru untuk melanjutkan pembayaran pesanan berstatus pending
+func (s *orderService) ResumeOrderPayment(ctx context.Context, orderID string) (*model.CreateOrderResponse, error) {
+	order, err := s.orderRepo.FindByID(ctx, orderID)
+	if err != nil {
+		return nil, err
+	}
+	if order == nil {
+		return nil, ErrOrderNotFound
+	}
+	if order.Status != "pending" || order.PaymentStatus != "pending" {
+		return nil, fmt.Errorf("%w: hanya pesanan berstatus Menunggu Pembayaran yang dapat dilanjutkan", ErrInvalidOrderStatus)
+	}
+
+	retryOrderID := fmt.Sprintf("%s-RETRY-%d", order.ID, time.Now().Unix()%100000)
+	snapToken := fmt.Sprintf("midtrans-snap-%s", order.OrderNumber)
+	redirectURL := fmt.Sprintf("https://app.sandbox.midtrans.com/snap/v2/vtweb/%s", snapToken)
+
+	if liveSnap, err := s.requestMidtransSnapToken(ctx, order, retryOrderID); err == nil && liveSnap != nil {
+		snapToken = liveSnap.Token
+		redirectURL = liveSnap.RedirectURL
+	} else if err != nil {
+		log.Printf("[WARN] Fallback retry token Midtrans Snap untuk pesanan %s: %v\n", order.ID, err)
+	}
+
+	return &model.CreateOrderResponse{
+		Order:       *order,
+		SnapToken:   snapToken,
+		RedirectURL: redirectURL,
+	}, nil
+}
+
+// CancelOrder membatalkan pesanan berstatus pending dan mengembalikan stok produk (PPL-04/PPL-05)
+func (s *orderService) CancelOrder(ctx context.Context, orderID string) error {
+	order, err := s.orderRepo.FindByID(ctx, orderID)
+	if err != nil {
+		return err
+	}
+	if order == nil {
+		return ErrOrderNotFound
+	}
+	if order.Status != "pending" || order.PaymentStatus != "pending" {
+		return fmt.Errorf("%w: hanya pesanan berstatus Menunggu Pembayaran yang dapat dibatalkan pembeli", ErrInvalidOrderStatus)
+	}
+	return s.orderRepo.UpdatePaymentFailed(ctx, order.ID, "failed")
+}
+
 // ConfirmOrderReceived mengonfirmasi bahwa barang telah diterima oleh pembeli (status 'completed') (PPL-05)
 func (s *orderService) ConfirmOrderReceived(ctx context.Context, orderID string) error {
-	return s.orderRepo.UpdateStatus(ctx, orderID, "completed")
+	order, err := s.orderRepo.FindByID(ctx, orderID)
+	if err != nil {
+		return err
+	}
+	if order == nil {
+		return ErrOrderNotFound
+	}
+	if order.Status != "shipped" && order.Status != "paid" {
+		return fmt.Errorf("%w: pesanan berstatus '%s' tidak dapat dikonfirmasi selesai", ErrInvalidOrderStatus, order.Status)
+	}
+	return s.orderRepo.UpdateStatus(ctx, order.ID, "completed")
 }
 
 // GetCustomerOrders mengambil daftar pesanan milik pembeli yang terautentikasi (PPL-05)
@@ -384,7 +455,25 @@ func (s *orderService) UpdateTrackingNumber(ctx context.Context, orderID string,
 
 // UpdateOrderStatus mengubah status alur pesanan oleh admin (PPL-08)
 func (s *orderService) UpdateOrderStatus(ctx context.Context, orderID string, status string) error {
-	return s.orderRepo.UpdateStatus(ctx, orderID, status)
+	cleanStatus := strings.ToLower(strings.TrimSpace(status))
+	switch cleanStatus {
+	case "pending", "paid", "shipped", "completed", "cancelled":
+	default:
+		return fmt.Errorf("%w: status '%s' tidak dikenali", ErrInvalidOrderStatus, status)
+	}
+
+	order, err := s.orderRepo.FindByID(ctx, orderID)
+	if err != nil {
+		return err
+	}
+	if order == nil {
+		return ErrOrderNotFound
+	}
+	if order.Status == "completed" && cleanStatus == "cancelled" {
+		return fmt.Errorf("%w: pesanan yang sudah selesai tidak dapat dibatalkan", ErrInvalidOrderStatus)
+	}
+
+	return s.orderRepo.UpdateStatus(ctx, order.ID, cleanStatus)
 }
 
 // Create alias idiomatik untuk CreateOrder

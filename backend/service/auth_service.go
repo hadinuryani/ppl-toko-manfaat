@@ -61,11 +61,8 @@ func (s *authService) Register(ctx context.Context, req *model.RegisterRequest) 
 		return nil, fmt.Errorf("gagal mengenkripsi kata sandi: %w", err)
 	}
 
-	// 3. Tentukan peran pengguna (Default "customer", atau "admin" jika ditentukan / didaftarkan khusus)
+	// 3. Peran akun pendaftaran publik selalu dikunci sebagai "customer" (pencegahan privilege escalation)
 	role := "customer"
-	if req.Role == "admin" || strings.Contains(email, "admin@tokomanfaat") {
-		role = "admin"
-	}
 
 	// 4. Buat entitas user baru
 	newUser := &model.User{

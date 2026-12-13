@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { LogOut } from 'lucide-react';
 import logo from '../../assets/logo-white.png';
@@ -14,7 +14,6 @@ import { ConfirmModal } from '../common';
 export default function AdminSidebar({
   menuItems = [],
   isOpen = true,
-  onLogout,
 }) {
   const location = useLocation();
   const navigate = useNavigate();

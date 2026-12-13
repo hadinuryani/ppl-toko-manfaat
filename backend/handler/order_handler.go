@@ -260,6 +260,20 @@ func (h *OrderHandler) ConfirmReceived(c *gin.Context) {
 	}
 
 	if err := h.orderService.ConfirmOrderReceived(c.Request.Context(), id); err != nil {
+		if errors.Is(err, service.ErrOrderNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{
+				"success": false,
+				"message": "Pesanan tidak ditemukan",
+			})
+			return
+		}
+		if errors.Is(err, service.ErrInvalidOrderStatus) {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"success": false,
+				"message": err.Error(),
+			})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"success": false,
 			"message": "Gagal mengonfirmasi penerimaan pesanan",
@@ -271,6 +285,80 @@ func (h *OrderHandler) ConfirmReceived(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "Pesanan telah dikonfirmasi selesai. Terima kasih telah berbelanja di Toko Manfaat!",
+	})
+}
+
+// PayOrder menerbitkan token Snap Midtrans untuk melanjutkan pembayaran pesanan berstatus pending (POST /api/orders/:id/pay)
+func (h *OrderHandler) PayOrder(c *gin.Context) {
+	id := c.Param("id")
+	if _, allowed := h.authorizeOrderAccess(c, id); !allowed {
+		return
+	}
+
+	res, err := h.orderService.ResumeOrderPayment(c.Request.Context(), id)
+	if err != nil {
+		if errors.Is(err, service.ErrOrderNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{
+				"success": false,
+				"message": "Pesanan tidak ditemukan",
+			})
+			return
+		}
+		if errors.Is(err, service.ErrInvalidOrderStatus) {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"success": false,
+				"message": err.Error(),
+			})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"success": false,
+			"message": "Gagal menyiapkan sesi pembayaran Midtrans",
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Sesi pembayaran Midtrans siap dilanjutkan.",
+		"data":    res,
+	})
+}
+
+// CancelOrder membatalkan pesanan berstatus pending milik pembeli & mengembalikan stok (PATCH /api/customer/orders/:id/cancel)
+func (h *OrderHandler) CancelOrder(c *gin.Context) {
+	id := c.Param("id")
+	if _, allowed := h.authorizeOrderAccess(c, id); !allowed {
+		return
+	}
+
+	if err := h.orderService.CancelOrder(c.Request.Context(), id); err != nil {
+		if errors.Is(err, service.ErrOrderNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{
+				"success": false,
+				"message": "Pesanan tidak ditemukan",
+			})
+			return
+		}
+		if errors.Is(err, service.ErrInvalidOrderStatus) {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"success": false,
+				"message": err.Error(),
+			})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"success": false,
+			"message": "Gagal membatalkan pesanan",
+			"error":   err.Error(),
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Pesanan berhasil dibatalkan dan stok produk telah dikembalikan.",
 	})
 }
 
@@ -344,6 +432,20 @@ func (h *OrderHandler) UpdateStatus(c *gin.Context) {
 	}
 
 	if err := h.orderService.UpdateOrderStatus(c.Request.Context(), id, req.Status); err != nil {
+		if errors.Is(err, service.ErrOrderNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{
+				"success": false,
+				"message": "Pesanan tidak ditemukan",
+			})
+			return
+		}
+		if errors.Is(err, service.ErrInvalidOrderStatus) {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"success": false,
+				"message": err.Error(),
+			})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"success": false,
 			"message": "Gagal memperbarui status pesanan",

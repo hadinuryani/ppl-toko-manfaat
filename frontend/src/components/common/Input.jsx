@@ -1,4 +1,4 @@
-import React from 'react';
+import { useId } from 'react';
 
 /**
  * Minimalist Form Input Component
@@ -22,7 +22,8 @@ export default function Input({
   className = '',
   ...props
 }) {
-  const inputId = id || name || Math.random().toString(36).substr(2, 9);
+  const autoId = useId();
+  const inputId = id || name || autoId;
 
   return (
     <div className={`w-full ${className}`}>

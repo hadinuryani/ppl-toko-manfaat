@@ -1,5 +1,3 @@
-import React from 'react';
-
 /**
  * Minimalist Badge Component
  * Menggunakan variabel tema Tailwind v4

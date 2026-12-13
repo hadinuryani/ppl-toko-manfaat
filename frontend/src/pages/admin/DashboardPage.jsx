@@ -7,7 +7,7 @@
  * =============================================================================
  */
 
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import {
   TrendingUp,
@@ -35,11 +35,15 @@ import { dashboardService } from '../../service/dashboardService';
 
 export default function DashboardPage() {
   const [period, setPeriod] = useState('7_days');
-  const [loading, setLoading] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const [loadedKey, setLoadedKey] = useState('');
+  const requestKey = `${period}::${refreshTick}`;
+  const loading = loadedKey !== requestKey;
 
   // Metrik Penjualan Toko Manfaat (Nilai murni dari database/API)
   const [metrics, setMetrics] = useState({
     totalRevenue: 0,
+    weeklyRevenue: 0,
     revenueGrowth: '0%',
     totalOrders: 0,
     ordersGrowth: '0%',
@@ -59,8 +63,7 @@ export default function DashboardPage() {
   // Pesanan Terbaru dari database
   const [recentOrders, setRecentOrders] = useState([]);
 
-  const fetchDashboardData = async () => {
-    setLoading(true);
+  const loadDashboardData = useCallback(async () => {
     try {
       const res = await dashboardService.getOverview(period);
       if (res) {
@@ -115,18 +118,36 @@ export default function DashboardPage() {
         console.warn('Gagal membaca storage:', storageErr);
       }
     } finally {
-      setLoading(false);
+      setLoadedKey(requestKey);
     }
-  };
+  }, [period, requestKey]);
+
+  const fetchDashboardData = () => setRefreshTick((t) => t + 1);
 
   useEffect(() => {
-    fetchDashboardData();
-    window.addEventListener('tm:orders-updated', fetchDashboardData);
-    return () => window.removeEventListener('tm:orders-updated', fetchDashboardData);
-  }, [period]);
+    let active = true;
+    const run = async () => {
+      if (active) await loadDashboardData();
+    };
+    run();
+    const handleOrdersUpdated = () => setRefreshTick((t) => t + 1);
+    window.addEventListener('tm:orders-updated', handleOrdersUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('tm:orders-updated', handleOrdersUpdated);
+    };
+  }, [loadDashboardData]);
+
+  const periodRevenue = salesChartData.reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
+  const weeklyRevenueValue =
+    typeof metrics.weeklyRevenue === 'number' && metrics.weeklyRevenue > 0
+      ? metrics.weeklyRevenue
+      : period === '7_days'
+      ? periodRevenue
+      : metrics.weeklyRevenue || 0;
 
   const targetPercentage = metrics.weeklyTarget > 0
-    ? Math.min(100, Math.round((metrics.totalRevenue / metrics.weeklyTarget) * 100))
+    ? Math.min(100, Math.round((weeklyRevenueValue / metrics.weeklyTarget) * 100))
     : metrics.targetPercentage || 0;
 
   const maxAmount = salesChartData.length > 0
@@ -293,10 +314,11 @@ export default function DashboardPage() {
               </div>
               <div>
                 <h2 className="text-sm sm:text-base font-bold text-slate-900 leading-tight">
-                  Tren Pendapatan Harian
+                  {period === '7_days' ? 'Tren Pendapatan 7 Hari' : 'Tren Pendapatan 30 Hari'}
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Total minggu ini: <strong className="text-slate-700 font-mono font-bold">{formatRupiah(metrics.totalRevenue)}</strong>
+                  {period === '7_days' ? 'Total 7 hari terakhir: ' : 'Total 30 hari terakhir: '}
+                  <strong className="text-slate-700 font-mono font-bold">{formatRupiah(periodRevenue)}</strong>
                 </p>
               </div>
             </div>
@@ -427,7 +449,7 @@ export default function DashboardPage() {
                   />
                 </div>
                 <span className="text-[11px] text-slate-400 font-mono block">
-                  {formatRupiah(metrics.totalRevenue)} dari target {formatRupiah(metrics.weeklyTarget)}
+                  {formatRupiah(weeklyRevenueValue)} dari target {formatRupiah(metrics.weeklyTarget)}
                 </span>
               </div>
 

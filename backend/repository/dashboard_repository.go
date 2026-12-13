@@ -57,17 +57,31 @@ func (r *dashboardRepository) GetMetrics(ctx context.Context) (*model.DashboardM
 		if dbOrders > 0 {
 			metrics.AverageOrderValue = dbRevenue.Int64 / int64(dbOrders)
 		}
+
+		// Hitung omzet riil 7 hari terakhir untuk Target Omzet Pekan Ini
+		now := time.Now()
+		weekStartDate := now.AddDate(0, 0, -7)
+		var weekRev sql.NullInt64
+		_ = r.db.QueryRowContext(ctx, `
+			SELECT COALESCE(SUM(total_amount), 0)
+			FROM orders
+			WHERE status IN ('paid', 'shipped', 'completed')
+			  AND created_at >= ?
+		`, weekStartDate).Scan(&weekRev)
+		if weekRev.Valid {
+			metrics.WeeklyRevenue = weekRev.Int64
+		}
+
 		if metrics.WeeklyTarget > 0 {
-			metrics.TargetPercentage = int((metrics.TotalRevenue * 100) / metrics.WeeklyTarget)
+			metrics.TargetPercentage = int((metrics.WeeklyRevenue * 100) / metrics.WeeklyTarget)
 			if metrics.TargetPercentage > 100 {
 				metrics.TargetPercentage = 100
 			}
 		}
 
 		// Kalkulasi persentase pertumbuhan dinamis vs pekan sebelumnya
-		now := time.Now()
 		prevStartDate := now.AddDate(0, 0, -14)
-		prevEndDate := now.AddDate(0, 0, -7)
+		prevEndDate := weekStartDate
 		var prevRevenue sql.NullInt64
 		var prevOrders int
 		_ = r.db.QueryRowContext(ctx, `

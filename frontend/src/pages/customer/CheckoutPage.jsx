@@ -8,7 +8,7 @@
  * =============================================================================
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import {
   CreditCard,
@@ -21,6 +21,8 @@ import {
   Package,
   Loader2,
   X,
+  Search,
+  ChevronDown,
 } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
 import { formatRupiah } from '../../utils/formatters';
@@ -89,13 +91,35 @@ export default function CheckoutPage() {
   ];
 
   const [cities, setCities] = useState(initialCities);
+  const [citySearch, setCitySearch] = useState('');
+  const [cityDropdownOpen, setCityDropdownOpen] = useState(false);
+  const cityDropdownRef = useRef(null);
   const [apiCouriers, setApiCouriers] = useState(null);
   const shippingKey = `${customer.city}|${Math.max(1, totalWeight)}`;
   const [loadedShippingKey, setLoadedShippingKey] = useState(null);
   const isLoadingShipping = loadedShippingKey !== shippingKey;
 
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (cityDropdownRef.current && !cityDropdownRef.current.contains(e.target)) {
+        setCityDropdownOpen(false);
+        setCitySearch('');
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  const filteredCities = cities.filter((c) => {
+    const q = citySearch.trim().toLowerCase();
+    if (!q) return true;
+    return c.name.toLowerCase().includes(q) || c.province.toLowerCase().includes(q);
+  });
+
   const handleCitySelect = (cityName) => {
     const foundCity = cities.find((c) => c.name === cityName);
+    setCityDropdownOpen(false);
+    setCitySearch('');
     setCustomer((prev) => ({
       ...prev,
       city: cityName,
@@ -669,21 +693,82 @@ export default function CheckoutPage() {
                 )}
               </div>
 
-              <div>
+              <div ref={cityDropdownRef} className="relative">
                 <label className="text-slate-700 font-semibold block mb-1">
                   Kota Tujuan <span className="text-rose-500 font-bold">*</span>
                 </label>
-                <select
-                  value={customer.city}
-                  onChange={(e) => handleCitySelect(e.target.value)}
-                  className="w-full bg-white border border-slate-300 hover:border-slate-400 focus:border-[#356BF3] focus:ring-2 focus:ring-[#356BF3]/15 rounded-lg px-3 py-2 text-slate-900 outline-none cursor-pointer transition-colors"
-                >
-                  {cities.map((c) => (
-                    <option key={c.name} value={c.name}>
-                      {c.name} ({c.province})
-                    </option>
-                  ))}
-                </select>
+                <div className="relative">
+                  <input
+                    type="text"
+                    role="combobox"
+                    aria-expanded={cityDropdownOpen}
+                    aria-label="Kota Tujuan"
+                    value={
+                      cityDropdownOpen
+                        ? citySearch
+                        : currentCity
+                        ? `${currentCity.name} (${currentCity.province})`
+                        : customer.city
+                    }
+                    onFocus={() => {
+                      setCityDropdownOpen(true);
+                      setCitySearch('');
+                    }}
+                    onChange={(e) => {
+                      setCityDropdownOpen(true);
+                      setCitySearch(e.target.value);
+                    }}
+                    placeholder="Ketik nama kota atau provinsi..."
+                    className="w-full bg-white border border-slate-300 hover:border-slate-400 focus:border-[#356BF3] focus:ring-2 focus:ring-[#356BF3]/15 rounded-lg pl-8 pr-8 py-2 text-slate-900 outline-none transition-colors text-xs"
+                  />
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    onClick={() => {
+                      setCityDropdownOpen((o) => !o);
+                      setCitySearch('');
+                    }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-0.5 cursor-pointer"
+                    aria-label="Toggle daftar kota"
+                  >
+                    <ChevronDown className={`w-3.5 h-3.5 transition-transform ${cityDropdownOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                </div>
+
+                {cityDropdownOpen && (
+                  <ul
+                    role="listbox"
+                    className="absolute z-30 mt-1 w-full max-h-52 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg py-1 text-xs"
+                  >
+                    {filteredCities.length === 0 ? (
+                      <li className="px-3 py-2 text-slate-400 italic">
+                        Kota tidak ditemukan dalam jangkauan kurir.
+                      </li>
+                    ) : (
+                      filteredCities.map((c) => {
+                        const selected = c.name === customer.city;
+                        return (
+                          <li key={c.name}>
+                            <button
+                              type="button"
+                              onClick={() => handleCitySelect(c.name)}
+                              className={`w-full text-left px-3 py-2 flex items-center justify-between hover:bg-blue-50/70 transition-colors cursor-pointer ${
+                                selected ? 'bg-blue-50 font-semibold text-[#356BF3]' : 'text-slate-800'
+                              }`}
+                            >
+                              <span>
+                                {c.name}{' '}
+                                <span className="text-slate-400 font-normal">({c.province})</span>
+                              </span>
+                              {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                            </button>
+                          </li>
+                        );
+                      })
+                    )}
+                  </ul>
+                )}
               </div>
 
               <div>
@@ -732,54 +817,67 @@ export default function CheckoutPage() {
               </span>
             </div>
 
-            <div
-              className={`grid grid-cols-1 sm:grid-cols-2 gap-2.5 transition-opacity ${
-                isLoadingShipping ? 'opacity-60 pointer-events-none' : 'opacity-100'
-              }`}
-            >
-              {courierList.map((courier) => {
-                const cost = courier.cost;
-                const isSelected = selectedCourier?.id === courier.id;
-
-                return (
+            {isLoadingShipping ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {[1, 2, 3, 4].map((n) => (
                   <div
-                    key={courier.id}
-                    onClick={() => setSelectedCourierId(courier.id)}
-                    className={`p-3 rounded-xl border-2 transition-all cursor-pointer flex items-center justify-between touch-manipulation active:scale-[0.99] ${
-                      isSelected
-                        ? 'border-[#356BF3] bg-blue-50/60 shadow-2xs'
-                        : 'border-slate-200 hover:border-slate-300 bg-white'
-                    }`}
+                    key={n}
+                    className="p-3 rounded-xl border border-slate-200 bg-slate-50/60 animate-pulse flex items-center justify-between"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {/* Radio Circle Indicator */}
-                      <div
-                        className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 transition-colors ${
-                          isSelected
-                            ? 'bg-[#356BF3] text-white'
-                            : 'border border-slate-300 bg-white'
-                        }`}
-                      >
-                        {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                      </div>
-
-                      <div className="min-w-0">
-                        <span className="font-semibold text-xs text-slate-900 block truncate">
-                          {courier.courierName}
-                        </span>
-                        <span className="text-[11px] text-slate-400 block truncate">
-                          {courier.service} &bull; {courier.etd}
-                        </span>
-                      </div>
+                    <div className="space-y-1.5 flex-1">
+                      <div className="h-3 bg-slate-200 rounded w-1/2" />
+                      <div className="h-2.5 bg-slate-200 rounded w-2/3" />
                     </div>
-
-                    <span className="font-mono text-xs font-bold text-slate-900 shrink-0 ml-2">
-                      {formatRupiah(cost)}
-                    </span>
+                    <div className="h-3.5 bg-slate-200 rounded w-16 ml-3" />
                   </div>
-                );
-              })}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {courierList.map((courier) => {
+                  const cost = courier.cost;
+                  const isSelected = selectedCourier?.id === courier.id;
+
+                  return (
+                    <div
+                      key={courier.id}
+                      onClick={() => setSelectedCourierId(courier.id)}
+                      className={`p-3 rounded-xl border-2 transition-all cursor-pointer flex items-center justify-between touch-manipulation active:scale-[0.99] ${
+                        isSelected
+                          ? 'border-[#356BF3] bg-blue-50/60 shadow-2xs'
+                          : 'border-slate-200 hover:border-slate-300 bg-white'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {/* Radio Circle Indicator */}
+                        <div
+                          className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                            isSelected
+                              ? 'bg-[#356BF3] text-white'
+                              : 'border border-slate-300 bg-white'
+                          }`}
+                        >
+                          {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                        </div>
+
+                        <div className="min-w-0">
+                          <span className="font-semibold text-xs text-slate-900 block truncate">
+                            {courier.courierName}
+                          </span>
+                          <span className="text-[11px] text-slate-400 block truncate">
+                            {courier.service} &bull; {courier.etd}
+                          </span>
+                        </div>
+                      </div>
+
+                      <span className="font-mono text-xs font-bold text-slate-900 shrink-0 ml-2">
+                        {formatRupiah(cost)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 
@@ -826,7 +924,7 @@ export default function CheckoutPage() {
               <div className="border-t border-slate-100 pt-2.5 flex items-center justify-between">
                 <span className="font-bold text-slate-900">Total Tagihan</span>
                 <span className="font-mono text-base font-black text-slate-900">
-                  {formatRupiah(totalAmount)}
+                  {isLoadingShipping ? 'Menghitung...' : formatRupiah(totalAmount)}
                 </span>
               </div>
             </div>

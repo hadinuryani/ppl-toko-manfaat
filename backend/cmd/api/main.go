@@ -75,7 +75,7 @@ func main() {
 	prodService := service.NewProductService(prodRepo, catRepo)
 	prodHandler := handler.NewProductHandler(prodService)
 
-	router.SetupCatalogRoutes(apiGroup, catHandler, prodHandler)
+	router.SetupCatalogRoutes(apiGroup, catHandler, prodHandler, &cfg.JWT)
 
 	// =========================================================================
 	// [PPL-02] Inisialisasi Layer Modul Keranjang Belanja & Diskon Grosir

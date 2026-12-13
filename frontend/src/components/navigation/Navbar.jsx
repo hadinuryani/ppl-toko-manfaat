@@ -1,11 +1,10 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ShoppingCart,
   User,
   X,
   Clock,
-  LogIn,
   LogOut,
   Search,
   LayoutGrid,
@@ -27,11 +26,14 @@ export default function Navbar({
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const [navSearch, setNavSearch] = useState(searchParams.get('q') || '');
+  const paramQ = searchParams.get('q') || '';
+  const [prevParamQ, setPrevParamQ] = useState(paramQ);
+  const [navSearch, setNavSearch] = useState(paramQ);
 
-  useEffect(() => {
-    setNavSearch(searchParams.get('q') || '');
-  }, [searchParams]);
+  if (paramQ !== prevParamQ) {
+    setPrevParamQ(paramQ);
+    setNavSearch(paramQ);
+  }
 
   useEffect(() => {
     const handleAuthChange = () => {
@@ -287,7 +289,7 @@ export default function Navbar({
         message={
           currentUser?.role === 'admin'
             ? 'Apakah Anda yakin ingin keluar dari sesi Admin Toko Manfaat? Anda perlu login kembali untuk mengakses Dashboard Pengelolaan Toko.'
-            : 'Apakah Anda yakin ingin keluar dari akun Toko Manfaat? Anda perlu masuk kembali untuk mengakses keranjang belanja dan riwayat pesanan.'
+            : 'Apakah Anda yakin ingin keluar dari akun Toko Manfaat? Anda dapat masuk kembali kapan saja untuk melanjutkan checkout dan memantau riwayat pesanan.'
         }
         confirmText={currentUser?.role === 'admin' ? 'Ya, Keluar Sesi' : 'Ya, Keluar'}
         cancelText="Batal"

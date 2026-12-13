@@ -8,8 +8,8 @@
  * =============================================================================
  */
 
-import React, { useState } from 'react';
-import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import {
   LogIn,
   ArrowLeft,
@@ -29,10 +29,9 @@ export default function LoginPage() {
   const toast = useToast();
 
   const rawRedirect = new URLSearchParams(location.search).get('redirect') || '';
-  const safeRedirect =
-    rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') && !rawRedirect.startsWith('/admin')
-      ? rawRedirect
-      : '';
+  const isSafeInternalPath = rawRedirect.startsWith('/') && !rawRedirect.startsWith('//');
+  const safeRedirect = isSafeInternalPath && !rawRedirect.startsWith('/admin') ? rawRedirect : '';
+  const adminRedirect = isSafeInternalPath && rawRedirect.startsWith('/admin') ? rawRedirect : '';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -40,6 +39,15 @@ export default function LoginPage() {
   const [rememberMe, setRememberMe] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [errors, setErrors] = useState({});
+
+  if (authService.isAuthenticated() && !isLoading) {
+    return (
+      <Navigate
+        to={authService.isAdmin() ? (adminRedirect || '/admin/dashboard') : (safeRedirect || '/')}
+        replace
+      />
+    );
+  }
 
   const validate = () => {
     const errs = {};
@@ -89,7 +97,7 @@ export default function LoginPage() {
       // 2. Sistem otomatis mengenali role dan mengarahkan ke halaman yang sesuai
       if (userRole === 'admin') {
         toast.success(`Selamat datang kembali, ${user?.name || 'Pemilik Toko'}!`, 'Login Berhasil');
-        navigate('/admin/dashboard');
+        navigate(adminRedirect || '/admin/dashboard');
       } else {
         toast.success(`Selamat datang kembali, ${user?.name || 'Pelanggan'}!`, 'Login Berhasil');
         navigate(safeRedirect || '/');

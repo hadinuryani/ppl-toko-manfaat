@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChevronDown, LogOut, Store, UserCheck, ExternalLink } from 'lucide-react';
 import { authService } from '../../service';
@@ -21,9 +21,6 @@ const defaultSubtitles = {
 export default function AdminHeader({
   title = 'Dashboard',
   subtitle,
-  onToggleSidebar,
-  sidebarOpen = true,
-  onLogout,
 }) {
   const currentSubtitle = subtitle || defaultSubtitles[title] || 'Ringkasan performa toko Anda hari ini';
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);

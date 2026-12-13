@@ -17,6 +17,24 @@ var ErrProductNotFound = errors.New("produk ATK tidak ditemukan")
 // ErrSKUAlreadyExists error jika kode SKU sudah digunakan
 var ErrSKUAlreadyExists = errors.New("kode SKU produk sudah terdaftar")
 
+// ErrInvalidProductImage error jika URL/path gambar tidak valid atau terlalu panjang
+var ErrInvalidProductImage = errors.New("tautan foto produk tidak valid (gunakan URL gambar maksimal 255 karakter atau upload file)")
+
+func normalizeAndValidateProductImage(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(lower, "data:") || strings.HasPrefix(lower, "blob:") {
+		return "", ErrInvalidProductImage
+	}
+	if len(trimmed) > 255 {
+		return "", ErrInvalidProductImage
+	}
+	return trimmed, nil
+}
+
 // ProductService mendefinisikan logika bisnis katalog & master produk (PPL-01, PPL-07)
 type ProductService interface {
 	GetCatalog(ctx context.Context, filter model.ProductFilter) ([]model.Product, error)
@@ -117,6 +135,11 @@ func (s *productService) CreateProduct(ctx context.Context, req *model.CreatePro
 		productID = fmt.Sprintf("PRD-%03d", count+1)
 	}
 
+	imageURL, err := normalizeAndValidateProductImage(req.Image)
+	if err != nil {
+		return nil, err
+	}
+
 	status := strings.TrimSpace(req.Status)
 	if status == "" {
 		status = "active"
@@ -136,7 +159,7 @@ func (s *productService) CreateProduct(ctx context.Context, req *model.CreatePro
 		Stock:           req.Stock,
 		MinStockAlert:   req.MinStockAlert,
 		Description:     strings.TrimSpace(req.Description),
-		Image:           strings.TrimSpace(req.Image),
+		Image:           imageURL,
 		Status:          status,
 		CreatedAt:       now,
 		UpdatedAt:       now,
@@ -159,14 +182,33 @@ func (s *productService) UpdateProduct(ctx context.Context, id string, req *mode
 		return nil, ErrProductNotFound
 	}
 
+	sku := strings.TrimSpace(req.SKU)
+	if sku != "" && !strings.EqualFold(sku, product.SKU) {
+		existing, err := s.productRepo.FindBySKU(ctx, sku)
+		if err != nil {
+			return nil, fmt.Errorf("gagal verifikasi SKU: %w", err)
+		}
+		if existing != nil && existing.ID != id {
+			return nil, ErrSKUAlreadyExists
+		}
+	}
+
+	imageURL, err := normalizeAndValidateProductImage(req.Image)
+	if err != nil {
+		return nil, err
+	}
+
 	// Cari category ID jika kategori berubah
 	categoryID := product.CategoryID
-	if s.categoryRepo != nil && req.Category != "" {
+	categoryName := product.CategoryName
+	if s.categoryRepo != nil && strings.TrimSpace(req.Category) != "" {
+		categoryName = strings.TrimSpace(req.Category)
 		categories, err := s.categoryRepo.FindAll(ctx)
 		if err == nil {
 			for _, c := range categories {
 				if strings.EqualFold(c.Name, req.Category) || strings.EqualFold(c.Slug, req.Category) {
 					categoryID = c.ID
+					categoryName = c.Name
 					break
 				}
 			}
@@ -174,9 +216,9 @@ func (s *productService) UpdateProduct(ctx context.Context, id string, req *mode
 	}
 
 	product.CategoryID = categoryID
-	product.CategoryName = req.Category
+	product.CategoryName = categoryName
 	product.Name = strings.TrimSpace(req.Name)
-	product.SKU = strings.TrimSpace(req.SKU)
+	product.SKU = sku
 	product.Price = req.Price
 	product.WholesaleMinQty = req.WholesaleMinQty
 	product.WholesalePrice = req.WholesalePrice
@@ -184,9 +226,7 @@ func (s *productService) UpdateProduct(ctx context.Context, id string, req *mode
 	product.Stock = req.Stock
 	product.MinStockAlert = req.MinStockAlert
 	product.Description = strings.TrimSpace(req.Description)
-	if req.Image != "" {
-		product.Image = strings.TrimSpace(req.Image)
-	}
+	product.Image = imageURL
 	if req.Status != "" {
 		product.Status = req.Status
 	}
